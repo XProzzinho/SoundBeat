@@ -38,6 +38,10 @@ object Store {
         (curtidas() + recentes()).map { it.artista }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
             .entries.sortedByDescending { it.value }.map { it.key }.take(5)
 
+    var naTv: Boolean
+        get() = p().getBoolean("na_tv", false)
+        set(v) = p().edit().putBoolean("na_tv", v).apply()
+
     var nome: String
         get() = p().getString("nome", "") ?: ""
         set(v) = p().edit().putString("nome", v).apply()

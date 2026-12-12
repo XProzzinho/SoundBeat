@@ -93,6 +93,15 @@ class MainActivity : Activity() {
     override fun onPause() { super.onPause(); Updater.listener = null }
     override fun onDestroy() { Fila.ouvintes -= ouvinte; ui.removeCallbacks(relogio); super.onDestroy() }
 
+    override fun onKeyDown(code: Int, e: android.view.KeyEvent?): Boolean {
+        if (Fila.naTv && Tv.ligado && (code == android.view.KeyEvent.KEYCODE_VOLUME_UP || code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            Tv.volume(if (code == android.view.KeyEvent.KEYCODE_VOLUME_UP) 5 else -5)
+            aviso(if (code == android.view.KeyEvent.KEYCODE_VOLUME_UP) "🔊 Volume da TV +" else "🔉 Volume da TV −")
+            return true
+        }
+        return super.onKeyDown(code, e)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
@@ -186,6 +195,7 @@ class MainActivity : Activity() {
         hd.addView(txt(saudacao(), 23f, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
         hd.addView(botaoTv(), lp(d(40), d(40)))
         col.addView(hd)
+        if (Fila.naTv) col.addView(statusTv(), lp(-2, -2).apply { topMargin = d(10) })
 
         // pílulas
         val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -269,6 +279,23 @@ class MainActivity : Activity() {
             col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
         }
         return sv
+    }
+
+    /** pílula "📺 BeatTV: Sala" mostrando se a TV está conectada */
+    private fun statusTv(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; tag = "statusTv"
+        val ok = Tv.ligado && Tv.tvs.isNotEmpty()
+        background = if (ok) degrade(Color.parseColor("#9333EA"), Color.parseColor("#3B82F6"), 99, GradientDrawable.Orientation.LEFT_RIGHT) else redondo(CHIP, 99, 1, Color.parseColor("#3B3670"))
+        setPadding(d(12), d(7), d(14), d(7))
+        addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_tv); setColorFilter(Color.WHITE) }, lp(d(16), d(16)))
+        addView(txt(textoTv(), 13f, Color.WHITE, true).apply { setPadding(d(8), 0, 0, 0) })
+        toque(this) { escolheOnde() }
+    }
+    private fun textoTv(): String = when {
+        Tv.erro.isNotEmpty() -> "BeatTV: " + Tv.erro
+        !Tv.ligado -> "BeatTV: conectando no BeatPlay…"
+        Tv.tvs.isEmpty() -> "BeatTV: abra o BeatTV na TV"
+        else -> "Tocando no BeatTV · " + Tv.tvs.joinToString(" · ")
     }
 
     private fun titulo(s: String) = txt(s, 19f, INK, true).apply { setPadding(0, d(22), 0, d(10)) }
@@ -505,12 +532,7 @@ class MainActivity : Activity() {
         root.addView(mini, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { leftMargin = d(8); rightMargin = d(8); bottomMargin = d(72) })
     }
 
-    private fun subTv(): String = when {
-        !Fila.naTv -> Fila.atual?.artista ?: ""
-        !Tv.ligado -> "Conectando no BeatPlay…"
-        Tv.tvs.isEmpty() -> "BeatTV: nenhuma TV conectada"
-        else -> "Tocando no BeatTV · " + Tv.tvs.joinToString(" · ")
-    }
+    private fun subTv(): String = if (!Fila.naTv) Fila.atual?.artista ?: "" else textoTv()
 
     private fun atualizaTudo() {
         val f = Fila.atual
@@ -523,6 +545,15 @@ class MainActivity : Activity() {
             (mini.getChildAt(0) as LinearLayout).let { row -> row.removeViewAt(2); row.addView(botaoTv().also { it.background = null }, 2, lp(d(40), d(40))) }
         }
         player?.let { pintaPlayer(it) }
+        // pílula da TV no Início
+        if (aba == 0 && pilha.isEmpty()) {
+            val col = ((pages.getChildAt(0) as? ScrollView)?.getChildAt(0) as? LinearLayout)
+            if (col != null) {
+                val old = col.findViewWithTag<View>("statusTv")
+                if (old != null) col.removeView(old)
+                if (Fila.naTv) col.addView(statusTv(), 1, lp(-2, -2).apply { topMargin = d(10) })
+            }
+        }
     }
 
     private val relogio = object : Runnable {
@@ -598,6 +629,10 @@ class MainActivity : Activity() {
         cast.addView(txt("", 12f, Color.WHITE, true).apply { tag = "castB"; setPadding(d(12), d(5), d(12), d(5)); background = redondo(Color.TRANSPARENT, 99, 1, Color.WHITE) })
         toque(cast) { escolheOnde() }
         col.addView(cast, lp(-1, -2).apply { topMargin = d(16) })
+        val vol = LinearLayout(this).apply { tag = "vol"; orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fun vb(s: String, dl: Int) = txt(s, 15f, INK, true).apply { gravity = Gravity.CENTER; background = redondo(CHIP, 99); setPadding(d(14), d(8), d(14), d(8)); toque(this) { Tv.volume(dl) } }
+        vol.addView(vb("🔉  −", -5)); vol.addView(txt("Volume da TV", 12f, SOFT).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f)); vol.addView(vb("+  🔊", 5))
+        col.addView(vol, lp(-1, -2).apply { topMargin = d(10) })
         col.addView(txt("", 12f, SOFT).apply { tag = "seguir"; setPadding(0, d(14), 0, 0); toque(this) { mostraFila() } })
         root.addView(p, FrameLayout.LayoutParams(-1, -1))
         p.translationY = root.height.toFloat(); p.animate().translationY(0f).setDuration(250).start()
@@ -625,6 +660,7 @@ class MainActivity : Activity() {
         p.findViewWithTag<TextView>("castT").text = if (Fila.naTv) "Tocando no BeatTV" else "Tocar no BeatTV"
         p.findViewWithTag<TextView>("castS").text = if (Fila.naTv) subTv().removePrefix("Tocando no BeatTV · ") else "Manda essa música pras TVs"
         p.findViewWithTag<TextView>("castB").text = if (Fila.naTv) "Trocar" else "Ligar"
+        p.findViewWithTag<View>("vol").visibility = if (Fila.naTv && Tv.ligado) View.VISIBLE else View.GONE
         val prox = Fila.lista.getOrNull(Fila.idx + 1)
         p.findViewWithTag<TextView>("seguir").text = if (prox != null) "A seguir   ${prox.musica} · ${prox.artista}   ›" else "Fim da fila"
         tempoPlayer(p)
@@ -657,12 +693,16 @@ class MainActivity : Activity() {
             return
         }
         Tv.liga(this)
-        val tvs = if (Tv.ligado && Tv.tvs.isNotEmpty()) Tv.tvs.joinToString(", ") else "abra o BeatTV na TV"
+        val tvs = when { Tv.erro.isNotEmpty() -> Tv.erro; !Tv.ligado -> "conectando…"; Tv.tvs.isEmpty() -> "abra o BeatTV na TV"; else -> Tv.tvs.joinToString(", ") }
         val ops = arrayOf((if (!Fila.naTv) "✓  " else "     ") + "📱  Este celular", (if (Fila.naTv) "✓  " else "     ") + "📺  BeatTV  ($tvs)")
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Tocar onde?")
             .setItems(ops) { _, w ->
-                if (w == 1 && !Fila.naTv) Fila.mandaPraTv(true)
+                if (w == 1) {
+                    if (!Fila.naTv) Fila.mandaPraTv(true) else Fila.atual?.let { Fila.pulaPara(Fila.idx) }  // já na TV: manda de novo
+                    if (Fila.atual == null) aviso("Pronto! Agora escolha uma música que ela toca na TV")
+                }
                 if (w == 0 && Fila.naTv) Fila.mandaPraTv(false)
+                mostraAba(aba)
             }.show()
     }
 

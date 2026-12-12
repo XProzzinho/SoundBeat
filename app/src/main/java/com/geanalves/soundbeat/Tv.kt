@@ -48,22 +48,34 @@ object Tv {
 
     private val con = object : ServiceConnection {
         override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
-            envio = Messenger(b); ligado = true
+            envio = Messenger(b); ligado = true; pedindo = false; erro = ""
             try { envio?.send(Message.obtain(null, OLA).apply { replyTo = volta }) } catch (_: Exception) {}
             pendente?.let { manda(it) }; pendente = null
             aoMudar?.invoke()
         }
-        override fun onServiceDisconnected(n: ComponentName?) { envio = null; ligado = false; aoMudar?.invoke() }
+        override fun onServiceDisconnected(n: ComponentName?) {
+            envio = null; ligado = false; pedindo = false; aoMudar?.invoke()
+            // o BeatPlay fechou: tenta de novo
+            app?.let { a -> ui.postDelayed({ liga(a) }, 2000) }
+        }
     }
 
     fun instalado(ctx: Context) = try { ctx.packageManager.getPackageInfo(PKG, 0); true } catch (_: Exception) { false }
 
+    var erro = ""; private set
+    private var pedindo = false
     fun liga(ctx: Context): Boolean {
-        if (ligado) return true
+        if (ligado || pedindo) return true
         app = ctx.applicationContext
-        return try {
-            ctx.applicationContext.bindService(Intent().setComponent(ComponentName(PKG, "$PKG.RemoteService")), con, Context.BIND_AUTO_CREATE)
-        } catch (_: Exception) { false }
+        if (!instalado(ctx)) { erro = "BeatPlay não instalado"; return false }
+        val ok = try {
+            ctx.applicationContext.bindService(Intent().setComponent(ComponentName(PKG, "$PKG.RemoteService")), con,
+                Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT)
+        } catch (e: SecurityException) { erro = "Atualize o BeatPlay"; false } catch (e: Exception) { erro = e.message ?: "erro"; false }
+        if (!ok && erro.isEmpty()) erro = "Atualize o BeatPlay (versão nova)"
+        pedindo = ok
+        if (ok) { erro = ""; ui.postDelayed({ if (!ligado) { pedindo = false; erro = "O BeatPlay não respondeu. Abra o BeatPlay uma vez."; aoMudar?.invoke() } }, 8000) }
+        return ok
     }
 
     fun desliga() {
@@ -79,7 +91,7 @@ object Tv {
         try { e.send(Message.obtain(null, CMD).apply { data = b }) } catch (_: Exception) {}
     }
 
-    fun ativa(on: Boolean) { ativo = on; if (!on) manda(Bundle().apply { putString("acao", "parar") }); aoMudar?.invoke() }
+    fun ativa(on: Boolean, para: Boolean = true) { ativo = on; if (!on && para && ligado) manda(Bundle().apply { putString("acao", "parar") }); aoMudar?.invoke() }
 
     /** toca a lista na TV a partir da primeira */
     fun toca(lista: List<Yt.Found>) {

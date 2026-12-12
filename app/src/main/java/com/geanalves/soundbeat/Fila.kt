@@ -21,6 +21,8 @@ object Fila {
 
     fun init(c: Context) {
         app = c.applicationContext
+        // lembra se da última vez estava tocando na TV
+        if (Store.naTv && Tv.instalado(app)) { Tv.liga(app); Tv.ativa(true, false) }
         Celular.aoMudar = { avisa(); PlayService.atualiza(app) }
         Celular.aoAcabar = { if (!naTv) { if (repetir == 2) Celular.vai(0).also { Celular.play() } else proxima(true) } }
         Celular.aoErro = { if (!naTv) ui.postDelayed({ proxima(true) }, 800) }  // vídeo que não deixa tocar fora do YouTube: pula
@@ -84,6 +86,8 @@ object Fila {
     /** liga/desliga o "Tocar no BeatTV": a música continua de onde estava */
     fun mandaPraTv(on: Boolean) {
         val p = pos()
+        Store.naTv = on
+        if (on) Tv.liga(app)
         if (on) {
             Tv.ativa(true)
             if (atual != null) {

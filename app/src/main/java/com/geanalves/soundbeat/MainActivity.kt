@@ -242,7 +242,7 @@ class MainActivity : Activity() {
             val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             c.addView(blocoCor(n, a, b, 10), lp(d(130), d(130)))
             c.addView(txt("$n Mix", 13f, INK, true).apply { setPadding(0, d(6), 0, 0) })
-            toque(c) { abreLista("$n Mix", "$n mais tocadas", null, Triple(n, a, b)) }
+            toque(c) { abreLista("$n Mix", "$n músicas", null, Triple(n, a, b)) }
             mixes.addView(c, lp(d(130), -2).apply { rightMargin = d(12) })
         }
         col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(mixes) })
@@ -298,6 +298,10 @@ class MainActivity : Activity() {
         else -> "Tocando no BeatTV · " + Tv.tvs.joinToString(" · ")
     }
 
+    private fun botaoVerMais() = txt("Ver mais", 15f, INK, true).apply {
+        gravity = Gravity.CENTER; background = redondo(CHIP, 99, 1, Color.parseColor("#3B3670"))
+    }
+
     private fun titulo(s: String) = txt(s, 19f, INK, true).apply { setPadding(0, d(22), 0, d(10)) }
 
     private val capaCache = HashMap<String, String>()
@@ -336,6 +340,9 @@ class MainActivity : Activity() {
         toque(shuf) { if (musicas.isNotEmpty()) { Fila.aleatorio = true; Fila.toca(musicas, (musicas.indices).random(), nome); abrePlayer() } }
         val itens = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(itens)
+        val verMais = botaoVerMais()
+        col.addView(verMais, lp(-1, d(52)).apply { topMargin = d(14) })
+        verMais.visibility = View.GONE
         fun poe(l: List<Yt.Found>) {
             val novas = l.filter { n -> musicas.none { it.id == n.id } }
             val ini = musicas.size
@@ -347,11 +354,18 @@ class MainActivity : Activity() {
         fun carrega() {
             if (busca == null || carregando || (musicas.isNotEmpty() && prox == null)) return
             carregando = true
+            verMais.text = "Carregando…"
             thread {
                 val p = try { prox?.let { Yt.mais(it) } ?: Yt.busca(busca) } catch (_: Exception) { null }
-                ui.post { carregando = false; if (p != null) { prox = p.next; poe(p.list) } else if (musicas.isEmpty()) info.text = "Sem internet. Tenta de novo." }
+                ui.post {
+                    carregando = false
+                    if (p != null) { prox = p.next; poe(p.list) } else if (musicas.isEmpty()) info.text = "Sem internet. Tenta de novo."
+                    verMais.text = "Ver mais"
+                    verMais.visibility = if (prox != null || p == null) View.VISIBLE else View.GONE
+                }
             }
         }
+        toque(verMais) { carrega() }
         if (pronta != null) poe(pronta) else carrega()
         sv.viewTreeObserver.addOnScrollChangedListener {
             if (sv.getChildAt(0).bottom - (sv.height + sv.scrollY) < d(600)) carrega()
@@ -429,15 +443,18 @@ class MainActivity : Activity() {
             GENEROS.forEachIndexed { i, (n, a, b) ->
                 if (i % 2 == 0) { row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }; corpo.addView(row, lp(-1, d(96)).apply { bottomMargin = d(10) }) }
                 val bl = blocoCor(n, a, b, 10, 17f)
-                toque(bl) { abreLista(n, "$n mais tocadas", null, Triple(n, a, b)) }
+                toque(bl) { abreLista(n, "$n músicas", null, Triple(n, a, b)) }
                 row!!.addView(bl, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i % 2 == 0) rightMargin = d(10) })
             }
         }
+        val verMais = botaoVerMais()
         fun poe(l: List<Yt.Found>) {
             val novas = l.filter { n -> achadas.none { it.id == n.id } }
             val ini = achadas.size
             achadas += novas
+            corpo.removeView(verMais)
             novas.forEachIndexed { k, f -> corpo.addView(linhaMusica(f) { Store.buscou(termo); Fila.toca(achadas.toList(), ini + k, "Busca: $termo"); abrePlayer() }) }
+            if (prox != null) { verMais.text = "Ver mais"; corpo.addView(verMais, lp(-1, d(52)).apply { topMargin = d(14) }) }
         }
         fun busca(t: String) {
             val my = ++seq; termo = t; achadas.clear(); prox = null
@@ -456,9 +473,10 @@ class MainActivity : Activity() {
         fun mais() {
             val n = prox ?: return
             if (carregando) return
-            carregando = true; val my = seq
-            thread { val p = try { Yt.mais(n) } catch (_: Exception) { null }; ui.post { if (my != seq) return@post; carregando = false; if (p != null) { prox = p.next; poe(p.list) } } }
+            carregando = true; val my = seq; verMais.text = "Carregando…"
+            thread { val p = try { Yt.mais(n) } catch (_: Exception) { null }; ui.post { if (my != seq) return@post; carregando = false; if (p != null) { prox = p.next; poe(p.list) } else verMais.text = "Ver mais" } }
         }
+        toque(verMais) { mais() }
         sv.viewTreeObserver.addOnScrollChangedListener { if (achadas.isNotEmpty() && sv.getChildAt(0).bottom - (sv.height + sv.scrollY) < d(700)) mais() }
         var timer: Runnable? = null
         et.addTextChangedListener(object : TextWatcher {

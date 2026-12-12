@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;background:#000;width:100%;height:100%;overflow:hidden}#p{width:100%;height:100%}</style></head>
+<body><div id="p"></div>
+<script>
+var player = null, pronto = false, fila = null;
+var tag = document.createElement('script'); tag.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(tag);
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player('p', { width: '100%', height: '100%',
+    playerVars: { autoplay: 1, controls: 0, playsinline: 1, rel: 0, iv_load_policy: 3, modestbranding: 1, origin: location.origin },
+    events: {
+      onReady: function () { pronto = true; Android.pronto(); if (fila) { load(fila); fila = null; } },
+      onStateChange: function (e) { Android.estado(e.data); },
+      onError: function (e) { Android.erro(e.data); }
+    } });
+}
+function load(id) { if (!pronto) { fila = id; return; } player.setPlaybackQuality && player.setPlaybackQuality('small'); player.loadVideoById({ videoId: id, suggestedQuality: 'small' }); }
+function play() { if (pronto) player.playVideo(); }
+function pause() { if (pronto) player.pauseVideo(); }
+function seek(s) { if (pronto) player.seekTo(s, true); }
+function stopVideo() { if (pronto) player.stopVideo(); }
+setInterval(function () {
+  if (!pronto || !player.getCurrentTime) return;
+  Android.tempo(Math.round(player.getCurrentTime() * 1000), Math.round((player.getDuration() || 0) * 1000));
+}, 500);
+</script></body></html>

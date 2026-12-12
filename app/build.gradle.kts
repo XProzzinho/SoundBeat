@@ -4,39 +4,35 @@ plugins {
 }
 
 android {
-    namespace = "com.geanalves.tvonline"
-    compileSdk = 34
+    namespace = "com.geanalves.soundbeat"
+    compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.geanalves.tvonline"
-        minSdk = 23
+        applicationId = "com.geanalves.soundbeat"
+        minSdk = 24
         targetSdk = 34
-        // Cada compilação no GitHub ganha um número maior, para a TV aceitar a atualização.
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
-    }
-
-    buildFeatures {
-        buildConfig = true
+        // o GitHub Actions passa o número do build: cada build novo é uma versão maior
+        val build = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "1.$build"
     }
 
     signingConfigs {
-        // Chave fixa para que as atualizações instalem por cima da versão anterior.
-        create("fixa") {
-            storeFile = file("tv-online.jks")
-            storePassword = "tvonline"
-            keyAlias = "tvonline"
-            keyPassword = "tvonline"
+        create("geanplay") {
+            storeFile = file("release.jks")
+            storePassword = "geanplay"
+            keyAlias = "geanplay"
+            keyPassword = "geanplay"
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("fixa")
+            signingConfig = signingConfigs.getByName("geanplay")
         }
         debug {
-            signingConfig = signingConfigs.getByName("fixa")
+            signingConfig = signingConfigs.getByName("geanplay")
         }
     }
 
@@ -44,18 +40,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
     lint {
-        abortOnError = false
         checkReleaseBuilds = false
+        abortOnError = false
     }
 }
 
 dependencies {
-    // Player da TV ao vivo (IPTV): toca HLS (.m3u8) e transmissões .ts
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
-    implementation("androidx.media3:media3-ui:1.4.1")
+    implementation("androidx.webkit:webkit:1.11.0")
 }

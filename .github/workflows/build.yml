@@ -3,7 +3,7 @@ name: Gerar APK
 on:
   push:
     branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -21,23 +21,28 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "8.14.3"
 
       - name: Compilar
         run: |
           set -o pipefail
-          gradle :app:assembleRelease --no-daemon 2>&1 | tee build.log || {
-            grep -E "^e: |error:" build.log | head -20 | sed 's/^/::error::/'
+          gradle :app:assembleRelease --no-daemon -PversionCode=${{ github.run_number }} 2>&1 | tee build.log || {
+            grep -E "^e: |error:" build.log | head -30 | sed 's/^/::error::/'
             exit 1
           }
 
       - name: Renomear APK
-        run: cp app/build/outputs/apk/release/app-release.apk tv-online.apk
+        run: cp app/build/outputs/apk/release/app-release.apk SoundBeat.apk
 
-      - name: Publicar versão
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SoundBeat
+          path: SoundBeat.apk
+
+      - name: Publicar download
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.${{ github.run_number }}
-          name: Lumi TV v1.${{ github.run_number }}
-          make_latest: "true"
-          files: tv-online.apk
+          name: SoundBeat v1.${{ github.run_number }}
+          files: SoundBeat.apk
+          make_latest: true

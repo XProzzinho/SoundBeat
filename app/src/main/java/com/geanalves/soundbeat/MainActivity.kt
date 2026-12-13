@@ -34,11 +34,11 @@ import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     // ---------------------------------------------------------------- cores (neon)
-    private val BG = Color.parseColor("#0D0B1F")
-    private val CARD = Color.parseColor("#1A1838")
-    private val CHIP = Color.parseColor("#1E1B3F")
+    private val BG = Color.parseColor("#121212")
+    private val CARD = Color.parseColor("#2A2A2A")
+    private val CHIP = Color.parseColor("#2A2A2A")
     private val INK = Color.parseColor("#F1F5FF")
-    private val SOFT = Color.parseColor("#A5AECB")
+    private val SOFT = Color.parseColor("#B3B3B3")
     private val ACC = Color.parseColor("#C084FC")
     private val ROXO = Color.parseColor("#6D28D9")
     private val AZUL = Color.parseColor("#2563EB")
@@ -61,6 +61,8 @@ class MainActivity : Activity() {
     private lateinit var miniSub: TextView
     private lateinit var miniPlay: TextView
     private lateinit var miniBar: View
+    private lateinit var miniCurte: TextView
+    private var miniCorId = ""
     private var player: View? = null
     private val ouvinte: () -> Unit = { atualizaTudo() }
 
@@ -70,7 +72,7 @@ class MainActivity : Activity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         Store.init(this); Fila.init(this)
-        window.statusBarColor = BG; window.navigationBarColor = Color.parseColor("#08061A")
+        window.statusBarColor = BG; window.navigationBarColor = Color.parseColor("#0A0A0A")
         root = FrameLayout(this).apply { setBackgroundColor(BG) }
         Celular.prende(root)
         pages = FrameLayout(this)
@@ -143,7 +145,7 @@ class MainActivity : Activity() {
 
     // ================================================================ navegação
     private fun montaNav() {
-        nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Color.parseColor("#08061A")); gravity = Gravity.CENTER_VERTICAL }
+        nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(235, 10, 10, 10), Color.parseColor("#0A0A0A"))); gravity = Gravity.CENTER_VERTICAL }
         listOf("⌂" to "Início", "⌕" to "Buscar", "▤" to "Biblioteca").forEachIndexed { i, (ic, nome) ->
             val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; tag = i }
             b.addView(txt(ic, 22f, SOFT).apply { gravity = Gravity.CENTER })
@@ -189,96 +191,140 @@ class MainActivity : Activity() {
 
     private fun telaInicio(): View {
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(22), d(16), d(90)) }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(14), d(16), d(90)) }
         sv.addView(col)
+        // topo: bolinha com a sua letra + pílulas + botão da TV
         val hd = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        hd.addView(txt(saudacao(), 23f, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
-        hd.addView(botaoTv(), lp(d(40), d(40)))
+        val nomeLetra = Store.nome.trim().take(1).uppercase().ifBlank { "♪" }
+        hd.addView(txt(nomeLetra, 17f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ROXO, AZUL)).apply { shape = GradientDrawable.OVAL }
+            toque(this) { perguntaNome() }
+        }, lp(d(38), d(38)))
+        val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(d(10), 0, 0, 0) }
+        listOf("Tudo", "Curtidas", "Recentes", "Artistas").forEachIndexed { i, n ->
+            val p = txt(n, 14f, if (i == 0) Color.parseColor("#1A0533") else INK, i == 0).apply {
+                background = redondo(if (i == 0) ACC else CHIP, 99); setPadding(d(16), d(8), d(16), d(8))
+            }
+            toque(p) { when (i) { 1 -> abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#6D28D9", "#2563EB")); 2 -> abreLista("Tocadas recentemente", null, Store.recentes()); 3 -> mostraAba(2) } }
+            pills.addView(p, lp(-2, -2).apply { rightMargin = d(8) })
+        }
+        hd.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(pills) }, LinearLayout.LayoutParams(0, -2, 1f))
+        hd.addView(botaoTv(), lp(d(38), d(38)).apply { leftMargin = d(6) })
         col.addView(hd)
         if (Fila.naTv) col.addView(statusTv(), lp(-2, -2).apply { topMargin = d(10) })
 
-        // pílulas
-        val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Tudo", "Curtidas", "Recentes", "Artistas").forEachIndexed { i, n ->
-            val p = txt(n, 13f, if (i == 0) Color.parseColor("#1A0533") else INK, true).apply {
-                background = redondo(if (i == 0) ACC else CHIP, 99); setPadding(d(14), d(7), d(14), d(7))
-            }
-            toque(p) { when (i) { 1 -> abreLista("Curtidas", null, Store.curtidas()); 2 -> abreLista("Tocadas recentemente", null, Store.recentes()); 3 -> mostraAba(2) } }
-            pills.addView(p, lp(-2, -2).apply { rightMargin = d(8) })
-        }
-        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(pills) }, lp(-1, -2).apply { topMargin = d(14) })
-
-        // 4 atalhos
+        // 8 atalhos com a capa de verdade (2 colunas)
         val fav = Store.artistasFavoritos()
         val atalhos = listOf(
-            Triple("Mais tocadas", "Brasil", "mais tocadas brasil 2026"),
-            Triple("Pra festa", "Agito", "músicas pra festa animada"),
-            Triple("Modão", "Raiz", "modão sertanejo raiz"),
-            Triple("Feitas pra você", "Seu gosto", if (fav.isNotEmpty()) fav.take(3).joinToString(" ") + " músicas" else "sertanejo piseiro sucessos"))
+            "Mais tocadas 2026" to "mais tocadas brasil 2026",
+            "Top Brasil" to "top 50 brasil músicas",
+            "Piseiro atualizado" to "piseiro 2026 atualizado",
+            "Forró e Piseiro" to "forró e piseiro 2026",
+            "Pra festa" to "músicas pra festa animada",
+            "Modão" to "modão sertanejo raiz",
+            "Pagode" to "pagode 2026",
+            (if (fav.isNotEmpty()) "Rádio de ${fav[0]}" else "Funk") to (if (fav.isNotEmpty()) "${fav[0]} músicas" else "funk 2026"))
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (r in 0..1) {
+        for (r in 0..3) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (c in 0..1) {
-                val (n, sub, q) = atalhos[r * 2 + c]
-                val g = GENEROS[(r * 2 + c + 2) % GENEROS.size]
-                val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = redondo(CARD, 8); arredonda(this, 8) }
+                val (n, q) = atalhos[r * 2 + c]
+                val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = redondo(CARD, 6); arredonda(this, 6) }
+                val g = GENEROS[(r * 2 + c) % GENEROS.size]
                 val cap = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = degrade(Color.parseColor(g.second), Color.parseColor(g.third), 0) }
-                box.addView(cap, lp(d(54), d(54)))
-                val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(8), 0, d(4), 0) }
-                t.addView(txt(n, 13f, INK, true)); t.addView(txt(sub, 11f, SOFT))
-                box.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+                box.addView(cap, lp(d(56), d(56)))
+                box.addView(txt(n, 13f, INK, true, 2).apply { setPadding(d(10), 0, d(6), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
                 toque(box) { abreLista(n, q, null) }
                 capaDaBusca(q, cap)
-                row.addView(box, LinearLayout.LayoutParams(0, d(54), 1f).apply { if (c == 0) rightMargin = d(8) })
+                row.addView(box, LinearLayout.LayoutParams(0, d(56), 1f).apply { if (c == 0) rightMargin = d(8) })
             }
             grid.addView(row, lp(-1, -2).apply { topMargin = d(8) })
         }
-        col.addView(grid, lp(-1, -2).apply { topMargin = d(6) })
+        col.addView(grid, lp(-1, -2).apply { topMargin = d(10) })
 
-        // mixes
-        col.addView(titulo("Mixes pra você"))
-        val mixes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        GENEROS.take(8).forEach { (n, a, b) ->
-            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            c.addView(blocoCor(n, a, b, 10), lp(d(130), d(130)))
-            c.addView(txt("$n Mix", 13f, INK, true).apply { setPadding(0, d(6), 0, 0) })
-            toque(c) { abreLista("$n Mix", "$n músicas", null, Triple(n, a, b)) }
-            mixes.addView(c, lp(d(130), -2).apply { rightMargin = d(12) })
-        }
-        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(mixes) })
+        // destaque grande
+        val dest = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = redondo(CARD, 18); setPadding(d(14), d(14), d(14), d(14)) }
+        val bf = FrameLayout(this).apply { background = degrade(ROXO, AZUL, 12); arredonda(this, 12) }
+        val bimg = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        bf.addView(bimg, FrameLayout.LayoutParams(-1, -1))
+        bf.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.argb(200, 0, 0, 0), Color.TRANSPARENT)) }, FrameLayout.LayoutParams(-1, -1))
+        bf.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(d(14), d(12), d(14), d(12))
+            addView(txt("DESTAQUE", 11f, Color.WHITE, true).apply { background = redondo(Color.argb(140, 0, 0, 0), 6); setPadding(d(8), d(3), d(8), d(3)) }, lp(-2, -2))
+            addView(txt("AS MAIS\nTOCADAS", 30f, Color.WHITE, true, 2).apply { setPadding(0, d(10), 0, 0); setShadowLayer(d(6f), 0f, d(2f), Color.BLACK) })
+            addView(txt("BRASIL 2026", 16f, Color.parseColor("#FDE047"), true))
+        }, FrameLayout.LayoutParams(-1, -1))
+        val w = resources.displayMetrics.widthPixels - d(60)
+        dest.addView(bf, lp(-1, w * 9 / 16))
+        val dr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(4), d(14), 0, 0) }
+        dr.addView(txt("SoundBeat Brasil", 17f, INK), LinearLayout.LayoutParams(0, -2, 1f))
+        val ouca = txt("Ouça agora", 15f, Color.BLACK, true).apply { gravity = Gravity.CENTER; background = redondo(Color.WHITE, 99); setPadding(d(20), d(11), d(20), d(11)) }
+        dr.addView(ouca)
+        dest.addView(dr)
+        val qDest = "mais tocadas brasil 2026"
+        capaDaBusca(qDest, bimg)
+        toque(ouca) { tocaBusca(qDest, "As mais tocadas") }
+        toque(bf) { abreLista("As mais tocadas", qDest, null) }
+        col.addView(dest, lp(-1, -2).apply { topMargin = d(26) })
 
-        // tocadas recentemente
+        // suas músicas estão com saudade (recentes, capas grandes)
         val rec = Store.recentes()
         if (rec.isNotEmpty()) {
-            col.addView(titulo("Tocadas recentemente"))
+            col.addView(tituloGrande("Suas músicas estão com saudade"))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             rec.take(12).forEachIndexed { i, f ->
                 val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                c.addView(capaView(f.capa, 10), lp(d(112), d(112)))
-                c.addView(txt(f.musica, 13f, INK, true, 2).apply { setPadding(0, d(6), 0, 0) })
-                c.addView(txt(f.artista, 11f, SOFT))
+                c.addView(capaView(f.capa, 8), lp(d(160), d(160)))
+                c.addView(txt(f.musica, 14f, INK, true).apply { setPadding(0, d(8), 0, 0) })
+                c.addView(txt(f.artista, 12f, SOFT, linhas = 2))
                 toque(c) { Fila.toca(rec, i, "Tocadas recentemente"); abrePlayer() }
-                row.addView(c, lp(d(112), -2).apply { rightMargin = d(12) })
+                row.addView(c, lp(d(160), -2).apply { rightMargin = d(14) })
             }
             col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
         }
 
+        // mixes com capa de verdade e o nome por cima
+        col.addView(tituloGrande("Mixes pra você"))
+        val mixes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        GENEROS.take(10).forEach { (n, a, b) ->
+            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val f = FrameLayout(this).apply { background = degrade(Color.parseColor(a), Color.parseColor(b), 8); arredonda(this, 8) }
+            val im = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            f.addView(im, FrameLayout.LayoutParams(-1, -1))
+            f.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Color.parseColor(a), Color.TRANSPARENT)) }, FrameLayout.LayoutParams(-1, d(70), Gravity.BOTTOM))
+            f.addView(txt("$n Mix", 18f, Color.WHITE, true).apply { setShadowLayer(d(4f), 0f, d(1f), Color.BLACK); setPadding(d(10), 0, d(10), d(10)) }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM))
+            capaDaBusca("$n músicas", im)
+            c.addView(f, lp(d(160), d(160)))
+            c.addView(txt("O melhor do $n, sem parar", 12f, SOFT, linhas = 2).apply { setPadding(0, d(8), 0, 0) })
+            toque(c) { abreLista("$n Mix", "$n músicas", null, Triple(n, a, b)) }
+            mixes.addView(c, lp(d(160), -2).apply { rightMargin = d(14) })
+        }
+        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(mixes) })
+
         // artistas
         if (fav.isNotEmpty()) {
-            col.addView(titulo("Seus artistas"))
+            col.addView(tituloGrande("Seus artistas"))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             fav.forEach { a ->
                 val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-                val cap = capaView(null, 60)
-                c.addView(cap, lp(d(104), d(104)))
-                c.addView(txt(a, 13f, INK, true).apply { gravity = Gravity.CENTER; setPadding(0, d(6), 0, 0) }, lp(d(104), -2))
+                val cap = capaView(null, 80)
+                c.addView(cap, lp(d(140), d(140)))
+                c.addView(txt(a, 14f, INK, true).apply { gravity = Gravity.CENTER; setPadding(0, d(8), 0, 0) }, lp(d(140), -2))
                 capaDaBusca("$a músicas", cap)
                 toque(c) { abreLista(a, "$a músicas", null) }
-                row.addView(c, lp(d(104), -2).apply { rightMargin = d(14) })
+                row.addView(c, lp(d(140), -2).apply { rightMargin = d(14) })
             }
             col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
         }
         return sv
+    }
+
+    private fun tituloGrande(s: String) = txt(s, 22f, INK, true, 2).apply { setPadding(0, d(30), 0, d(12)) }
+
+    /** toca direto as músicas de uma busca */
+    private fun tocaBusca(q: String, nome: String) {
+        aviso("Carregando…")
+        thread { val p = try { Yt.busca(q) } catch (_: Exception) { null }; ui.post { if (p != null && p.list.isNotEmpty()) { Fila.toca(p.list, 0, nome); abrePlayer() } else aviso("Sem internet") } }
     }
 
     /** pílula "📺 BeatTV: Sala" mostrando se a TV está conectada */
@@ -588,7 +634,7 @@ class MainActivity : Activity() {
     private fun montaMini() {
         mini = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; visibility = View.GONE
-            background = degrade(ROXO, AZUL, 12, GradientDrawable.Orientation.LEFT_RIGHT); arredonda(this, 12)
+            background = redondo(Color.parseColor("#3B2A5E"), 10); arredonda(this, 10)
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(8), d(8), d(8), d(6)) }
         miniCapa = capaView(null, 6); row.addView(miniCapa, lp(d(42), d(42)))
@@ -597,6 +643,8 @@ class MainActivity : Activity() {
         t.addView(miniTit); t.addView(miniSub)
         row.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(botaoTv().also { it.background = null }, lp(d(40), d(40)))
+        miniCurte = txt("⊕", 24f, Color.WHITE).apply { gravity = Gravity.CENTER; toque(this) { Fila.atual?.let { val c = Store.alternaCurtida(it); aviso(if (c) "Curtida ♥" else "Tirada das curtidas"); atualizaTudo() } } }
+        row.addView(miniCurte, lp(d(40), d(44)))
         miniPlay = txt("❚❚", 18f, Color.WHITE, true).apply { gravity = Gravity.CENTER; toque(this) { Fila.alterna() } }
         row.addView(miniPlay, lp(d(44), d(44)))
         mini.addView(row)
@@ -615,6 +663,8 @@ class MainActivity : Activity() {
         if (f != null) {
             miniTit.text = f.musica; miniSub.text = subTv()
             if (miniCapa.tag != f.capa) Img.carrega(miniCapa, f.capa)
+            miniCurte.text = if (Store.curtiu(f.id)) "♥" else "⊕"; miniCurte.setTextColor(if (Store.curtiu(f.id)) ACC else Color.WHITE)
+            if (miniCorId != f.id) { miniCorId = f.id; Img.cor(f.capa) { c -> if (miniCorId == f.id) mini.background = redondo(c, 10) } }
             miniPlay.text = if (Fila.tocando) "❚❚" else "▶"
             (mini.getChildAt(0) as LinearLayout).let { row -> row.removeViewAt(2); row.addView(botaoTv().also { it.background = null }, 2, lp(d(40), d(40))) }
         }

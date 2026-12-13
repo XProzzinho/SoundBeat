@@ -15,6 +15,22 @@ object Img {
     private val pool = Executors.newFixedThreadPool(4)
     private val ui = Handler(Looper.getMainLooper())
 
+    /** cor de fundo tirada da capa (escurecida), pro mini player ficar da cor da música */
+    fun cor(url: String, cb: (Int) -> Unit) {
+        pool.execute {
+            val c = try {
+                val b = URL(url.replace("hqdefault", "default")).openStream().use { BitmapFactory.decodeStream(it) } ?: return@execute
+                val s = Bitmap.createScaledBitmap(b, 12, 9, true)
+                var r = 0L; var g = 0L; var bl = 0L; var n = 0
+                for (y in 1 until 8) for (x in 0 until 12) { val p = s.getPixel(x, y); r += (p shr 16) and 255; g += (p shr 8) and 255; bl += p and 255; n++ }
+                val hsv = FloatArray(3); android.graphics.Color.RGBToHSV((r / n).toInt(), (g / n).toInt(), (bl / n).toInt(), hsv)
+                hsv[1] = (hsv[1] * 1.3f).coerceAtMost(0.85f); hsv[2] = 0.34f
+                android.graphics.Color.HSVToColor(hsv)
+            } catch (_: Exception) { return@execute }
+            ui.post { cb(c) }
+        }
+    }
+
     fun carrega(iv: ImageView, url: String?, quadrada: Boolean = true) {
         iv.tag = url
         if (url.isNullOrBlank()) { iv.setImageDrawable(null); return }

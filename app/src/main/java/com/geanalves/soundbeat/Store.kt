@@ -38,6 +38,22 @@ object Store {
         (curtidas() + recentes()).map { it.artista }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
             .entries.sortedByDescending { it.value }.map { it.key }.take(5)
 
+    // ---- playlists criadas por você
+    fun playlists(): List<String> = try { val a = JSONArray(p().getString("playlists", "[]")); List(a.length()) { a.getString(it) } } catch (_: Exception) { emptyList() }
+    fun criaPlaylist(nome: String): Boolean {
+        val n = nome.trim(); if (n.isEmpty() || playlists().any { it.equals(n, true) }) return false
+        p().edit().putString("playlists", JSONArray(playlists() + n).toString()).apply(); return true
+    }
+    fun apagaPlaylist(nome: String) {
+        p().edit().putString("playlists", JSONArray(playlists().filter { it != nome }).toString()).remove("pl_$nome").apply()
+    }
+    fun musicasDa(nome: String): List<Yt.Found> = lista("pl_$nome")
+    fun poeNaPlaylist(nome: String, f: Yt.Found): Boolean {
+        val l = lista("pl_$nome"); if (l.any { it.id == f.id }) return false
+        l.add(f); salva("pl_$nome", l); return true
+    }
+    fun tiraDaPlaylist(nome: String, id: String) { val l = lista("pl_$nome"); l.removeAll { it.id == id }; salva("pl_$nome", l) }
+
     var naTv: Boolean
         get() = p().getBoolean("na_tv", false)
         set(v) = p().edit().putBoolean("na_tv", v).apply()

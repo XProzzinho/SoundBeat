@@ -59,9 +59,10 @@ class MainActivity : Activity() {
     private lateinit var miniCapa: ImageView
     private lateinit var miniTit: TextView
     private lateinit var miniSub: TextView
-    private lateinit var miniPlay: TextView
+    private lateinit var miniPlay: ImageView
+    private lateinit var miniDisp: ImageView
     private lateinit var miniBar: View
-    private lateinit var miniCurte: TextView
+    private lateinit var miniCurte: ImageView
     private var miniCorId = ""
     private var player: View? = null
     private val ouvinte: () -> Unit = { atualizaTudo() }
@@ -256,11 +257,7 @@ class MainActivity : Activity() {
         sv.addView(col)
         // topo: bolinha com a sua letra + pílulas + botão da TV
         val hd = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val nomeLetra = Store.nome.trim().take(1).uppercase().ifBlank { "♪" }
-        hd.addView(txt(nomeLetra, 17f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER; background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ROXO, AZUL)).apply { shape = GradientDrawable.OVAL }
-            toque(this) { perguntaNome() }
-        }, lp(d(38), d(38)))
+        hd.addView(avatar(38) { abrePerfil() }, lp(d(38), d(38)))
         val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(d(10), 0, 0, 0) }
         listOf("Tudo", "Curtidas", "Recentes", "Artistas").forEachIndexed { i, n ->
             val p = txt(n, 14f, if (i == 0) Color.parseColor("#1A0533") else INK, i == 0).apply {
@@ -378,6 +375,110 @@ class MainActivity : Activity() {
             col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
         }
         return sv
+    }
+
+    // ================================================================ PERFIL (com foto)
+    private var fotoCache: android.graphics.Bitmap? = null
+    private fun fotoPerfil(): android.graphics.Bitmap? {
+        fotoCache?.let { return it }
+        val f = java.io.File(filesDir, "perfil.jpg"); if (!f.exists()) return null
+        return android.graphics.BitmapFactory.decodeFile(f.path)?.also { fotoCache = it }
+    }
+    /** bolinha com a sua foto (ou a letra do nome) */
+    private fun avatar(tam: Int, aoTocar: (() -> Unit)?): View {
+        val ft = fotoPerfil()
+        val v: View = if (ft != null) ImageView(this).apply { setImageBitmap(ft); scaleType = ImageView.ScaleType.CENTER_CROP; background = redondo(CHIP, 99); arredonda(this, tam / 2) }
+        else txt(Store.nome.trim().take(1).uppercase().ifBlank { "♪" }, tam * 0.42f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ROXO, AZUL)).apply { shape = GradientDrawable.OVAL }
+        }
+        if (aoTocar != null) toque(v, aoTocar)
+        return v
+    }
+
+    private fun escolheFoto() {
+        try { startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 77) } catch (_: Exception) { aviso("Não achei a galeria") }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req != 77 || res != RESULT_OK) return
+        val uri = data?.data ?: return
+        thread {
+            try {
+                val raw = contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it) }
+                val sz = minOf(raw.width, raw.height)
+                val q = android.graphics.Bitmap.createBitmap(raw, (raw.width - sz) / 2, (raw.height - sz) / 2, sz, sz)
+                val b = android.graphics.Bitmap.createScaledBitmap(q, 512, 512, true)
+                java.io.FileOutputStream(java.io.File(filesDir, "perfil.jpg")).use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+                fotoCache = b
+                ui.post { aviso("Foto colocada!"); while (pilha.isNotEmpty()) fechaTela(); mostraAba(0); abrePerfil() }
+            } catch (_: Exception) { ui.post { aviso("Não deu pra usar essa foto") } }
+        }
+    }
+
+    private fun mosaico(pl: String): View {
+        val q = Store.musicasDa(pl)
+        val g = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = redondo(CHIP, 4); arredonda(this, 4) }
+        if (q.size < 4) {
+            return FrameLayout(this).apply { background = redondo(CHIP, 4); arredonda(this, 4)
+                if (q.isNotEmpty()) addView(capaView(q[0].capa, 0), FrameLayout.LayoutParams(-1, -1)) else addView(txt("♪", 26f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) }
+        }
+        for (r in 0..1) { val row = LinearLayout(this); for (c in 0..1) row.addView(capaView(q[r * 2 + c].capa, 0), LinearLayout.LayoutParams(0, -1, 1f)); g.addView(row, LinearLayout.LayoutParams(-1, 0, 1f)) }
+        return g
+    }
+
+    private fun abrePerfil() {
+        val sv = ScrollView(this).apply { setBackgroundColor(BG); isVerticalScrollBarEnabled = false }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sv.addView(col)
+        val topo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(10), d(16), d(18))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#6D28D9"), Color.parseColor("#2A1A4A"), BG)) }
+        topo.addView(txt("←", 28f, INK).apply { setPadding(0, 0, d(16), d(6)); toque(this) { fechaTela() } })
+        val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val av = FrameLayout(this)
+        av.addView(avatar(110) { escolheFoto() }, FrameLayout.LayoutParams(-1, -1))
+        av.addView(txt("📷", 15f, Color.WHITE).apply { gravity = Gravity.CENTER; background = redondo(Color.parseColor("#333333"), 99, 2, BG) }, FrameLayout.LayoutParams(d(32), d(32), Gravity.BOTTOM or Gravity.END))
+        linha.addView(av, lp(d(110), d(110)))
+        val nt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(18), 0, 0, 0) }
+        nt.addView(txt(Store.nome.ifBlank { "Seu nome" }, 28f, INK, true, 2))
+        nt.addView(txt("${Store.playlists().size} playlists · ${Store.curtidas().size} curtidas", 14f, SOFT).apply { setPadding(0, d(4), 0, 0) })
+        linha.addView(nt, LinearLayout.LayoutParams(0, -2, 1f))
+        topo.addView(linha, lp(-1, -2).apply { topMargin = d(4) })
+        val bts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        bts.addView(txt("Editar", 15f, INK, true).apply { setPadding(d(22), d(9), d(22), d(9)); background = redondo(Color.TRANSPARENT, 99, 1, Color.parseColor("#888888"))
+            toque(this) { AlertDialog.Builder(this@MainActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Editar perfil")
+                .setItems(arrayOf("📷  Trocar foto", "✎  Mudar nome", "🗑  Tirar foto")) { _, w -> when (w) { 0 -> escolheFoto(); 1 -> perguntaNome(); 2 -> { java.io.File(filesDir, "perfil.jpg").delete(); fotoCache = null; fechaTela(); mostraAba(0); abrePerfil() } } }.show() } })
+        bts.addView(txt("⚙", 24f, INK).apply { setPadding(d(22), 0, d(10), 0); toque(this) { fechaTela(); mostraAba(3) } })
+        topo.addView(bts, lp(-1, -2).apply { topMargin = d(20) })
+        col.addView(topo)
+        val corpo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(10), d(16), d(110)) }
+        col.addView(corpo)
+        val h = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        h.addView(txt("Playlists", 22f, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
+        h.addView(txt("＋ Criar", 15f, INK, true).apply { toque(this) { criaPlaylist(null) } })
+        corpo.addView(h)
+        val pls = Store.playlists()
+        if (pls.isEmpty()) corpo.addView(txt("Você ainda não criou playlists. Toque em ＋ Criar.", 14f, SOFT, linhas = 3).apply { setPadding(0, d(12), 0, 0) })
+        pls.take(5).forEach { n ->
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(10), 0, d(10)) }
+            r.addView(mosaico(n), lp(d(64), d(64)))
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), 0, 0, 0) }
+            t.addView(txt(n, 17f, INK)); t.addView(txt("${Store.musicasDa(n).size} músicas", 13f, SOFT))
+            r.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(txt("⋮", 24f, SOFT).apply { setPadding(d(12), d(4), d(4), d(4)); toque(this) {
+                AlertDialog.Builder(this@MainActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(n).setItems(arrayOf("▶  Tocar", "🗑  Apagar playlist")) { _, w ->
+                    if (w == 0) { val q = Store.musicasDa(n); if (q.isNotEmpty()) { Fila.toca(q, 0, n); abrePlayer() } else aviso("Playlist vazia") }
+                    else { Store.apagaPlaylist(n); fechaTela(); abrePerfil() }
+                }.show() } })
+            toque(r) { abrePlaylist(n) }
+            corpo.addView(r)
+        }
+        corpo.addView(txt("Ver todas as playlists", 15f, INK, true).apply {
+            gravity = Gravity.CENTER; background = redondo(Color.TRANSPARENT, 99, 1, Color.parseColor("#888888")); setPadding(d(24), d(12), d(24), d(12))
+            toque(this) { while (pilha.isNotEmpty()) fechaTela(); mostraAba(2) }
+        }, lp(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = d(20) })
+        abreTela(sv)
     }
 
     private fun tituloGrande(s: String) = txt(s, 22f, INK, true, 2).apply { setPadding(0, d(30), 0, d(12)) }
@@ -684,9 +785,7 @@ class MainActivity : Activity() {
             "Tocadas recentemente", "${rec.size} músicas") { abreLista("Tocadas recentemente", null, Store.recentes()) }
         Store.playlists().forEach { n ->
             val q = Store.musicasDa(n)
-            val ic = FrameLayout(this).apply { background = degrade(Color.parseColor("#1F2937"), Color.parseColor("#374151"), 8); arredonda(this, 8) }
-            if (q.isNotEmpty()) ic.addView(capaView(q[0].capa, 8), FrameLayout.LayoutParams(-1, -1)) else ic.addView(txt("♪", 26f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
-            item(ic, n, "Playlist · ${q.size} músicas") { abrePlaylist(n) }
+            item(mosaico(n), n, "Playlist · ${q.size} músicas") { abrePlaylist(n) }
             col.getChildAt(col.childCount - 1).setOnLongClickListener {
                 AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Apagar “$n”?")
                     .setPositiveButton("Apagar") { _, _ -> Store.apagaPlaylist(n); mostraAba(2) }.setNegativeButton("Não", null).show(); true
@@ -716,11 +815,10 @@ class MainActivity : Activity() {
         miniTit = txt("", 14f, Color.WHITE, true); miniSub = txt("", 12f, Color.parseColor("#E9D5FF"), true)
         t.addView(miniTit); t.addView(miniSub)
         row.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(botaoTv().also { it.background = null }, lp(d(40), d(40)))
-        miniCurte = txt("⊕", 24f, Color.WHITE).apply { gravity = Gravity.CENTER; toque(this) { Fila.atual?.let { val c = Store.alternaCurtida(it); aviso(if (c) "Curtida ♥" else "Tirada das curtidas"); atualizaTudo() } } }
-        row.addView(miniCurte, lp(d(40), d(44)))
-        miniPlay = txt("❚❚", 18f, Color.WHITE, true).apply { gravity = Gravity.CENTER; toque(this) { Fila.alterna() } }
-        row.addView(miniPlay, lp(d(44), d(44)))
+        fun ib(res: Int, tam: Int, f: () -> Unit) = ImageView(this).apply { setImageResource(res); setPadding(d(8), d(8), d(8), d(8)); toque(this, f) }.also { row.addView(it, lp(d(tam), d(tam))) }
+        miniDisp = ib(R.drawable.pl_disp, 42) { escolheOnde() }
+        miniCurte = ib(R.drawable.pl_add, 42) { Fila.atual?.let { val c = Store.alternaCurtida(it); aviso(if (c) "Curtida ♥" else "Tirada das curtidas"); atualizaTudo() } }
+        miniPlay = ib(R.drawable.mi_pause, 44) { Fila.alterna() }.apply { setPadding(d(11), d(11), d(11), d(11)) }
         mini.addView(row)
         miniBar = View(this).apply { setBackgroundColor(Color.WHITE) }
         mini.addView(FrameLayout(this).apply { setBackgroundColor(Color.argb(60, 255, 255, 255)); addView(miniBar, FrameLayout.LayoutParams(0, -1)) }, lp(-1, d(2)))
@@ -737,10 +835,10 @@ class MainActivity : Activity() {
         if (f != null) {
             miniTit.text = f.musica; miniSub.text = subTv()
             if (miniCapa.tag != f.capa) Img.carrega(miniCapa, f.capa)
-            miniCurte.text = if (Store.curtiu(f.id)) "♥" else "⊕"; miniCurte.setTextColor(if (Store.curtiu(f.id)) ACC else Color.WHITE)
+            if (Store.curtiu(f.id)) miniCurte.setColorFilter(ACC) else miniCurte.clearColorFilter()
             if (miniCorId != f.id) { miniCorId = f.id; Img.cor(f.capa) { c -> if (miniCorId == f.id) mini.background = redondo(c, 10) } }
-            miniPlay.text = if (Fila.tocando) "❚❚" else "▶"
-            (mini.getChildAt(0) as LinearLayout).let { row -> row.removeViewAt(2); row.addView(botaoTv().also { it.background = null }, 2, lp(d(40), d(40))) }
+            miniPlay.setImageResource(if (Fila.tocando) R.drawable.mi_pause else R.drawable.mi_play)
+            if (Fila.naTv) miniDisp.setColorFilter(ACC) else miniDisp.clearColorFilter()
         }
         player?.let { pintaPlayer(it) }
         // pílula da TV no Início
@@ -784,7 +882,7 @@ class MainActivity : Activity() {
         hdT.addView(txt("TOCANDO DA PLAYLIST", 10f, SOFT, true).apply { letterSpacing = 0.12f; gravity = Gravity.CENTER })
         hdT.addView(txt("", 13f, INK, true).apply { tag = "origem"; gravity = Gravity.CENTER })
         hd.addView(hdT, LinearLayout.LayoutParams(0, -2, 1f))
-        hd.addView(txt("⋮", 26f, INK).apply { setPadding(d(10), 0, 0, 0); toque(this) { Fila.atual?.let { menuMusica(it) } } })
+        hd.addView(txt("⋮", 26f, INK).apply { setPadding(d(10), 0, 0, 0); toque(this) { menuPlayer() } })
         col.addView(hd)
         val capa = capaView(null, 18).apply { elevation = d(16).toFloat() }
         pCapa = capa; pCapaId = ""
@@ -792,9 +890,10 @@ class MainActivity : Activity() {
         capa.post { capa.layoutParams.height = capa.width; capa.requestLayout() }
         val tt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val tcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tcol.addView(txt("", 22f, INK, true).apply { tag = "tit" }); tcol.addView(txt("", 14f, SOFT).apply { tag = "art" })
+        tcol.addView(txt("", 22f, INK, true).apply { tag = "tit" }); tcol.addView(txt("", 15f, SOFT).apply { tag = "art" })
         tt.addView(tcol, LinearLayout.LayoutParams(0, -2, 1f))
-        tt.addView(txt("♡", 28f, ACC).apply { tag = "hrt"; setPadding(d(10), 0, 0, 0); toque(this) { Fila.atual?.let { Store.alternaCurtida(it); pintaPlayer(p) } } })
+        fun ic(res: Int, tg: String, tam: Int, pad: Int, f: () -> Unit) = ImageView(this).apply { setImageResource(res); tag = tg; setPadding(d(pad), d(pad), d(pad), d(pad)); toque(this, f) }
+        tt.addView(ic(R.drawable.pl_add, "hrt", 46, 8) { Fila.atual?.let { val c = Store.alternaCurtida(it); aviso(if (c) "Curtida ♥" else "Tirada das curtidas"); pintaPlayer(p); atualizaTudo() } }, lp(d(46), d(46)))
         col.addView(tt)
         val sb = SeekBar(this).apply {
             tag = "bar"; max = 1000; setPadding(0, d(12), 0, d(6))
@@ -811,27 +910,28 @@ class MainActivity : Activity() {
         tm.addView(txt("0:00", 11f, SOFT).apply { tag = "t1" }, LinearLayout.LayoutParams(0, -2, 1f))
         tm.addView(txt("0:00", 11f, SOFT).apply { tag = "t2" })
         col.addView(tm, lp(-1, -2).apply { leftMargin = d(16); rightMargin = d(16) })
+        // controles: aleatório · anterior · play · próxima · timer
         val ctl = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        fun b(s: String, tg: String, size: Float, f: () -> Unit) = txt(s, size, INK, true).apply { tag = tg; gravity = Gravity.CENTER; toque(this, f) }
-        ctl.addView(b("⤨", "shuf", 22f) { Fila.aleatorio = !Fila.aleatorio; pintaPlayer(p) }, LinearLayout.LayoutParams(0, d(56), 1f))
-        ctl.addView(b("⏮", "ant", 26f) { Fila.anterior() }, LinearLayout.LayoutParams(0, d(56), 1f))
-        ctl.addView(b("❚❚", "play", 24f) { Fila.alterna() }.apply { background = redondo(ACC, 99); setTextColor(Color.parseColor("#1A0533")) }, lp(d(70), d(70)))
-        ctl.addView(b("⏭", "prox", 26f) { Fila.proxima() }, LinearLayout.LayoutParams(0, d(56), 1f))
-        ctl.addView(b("↻", "rep", 22f) { Fila.repetir = (Fila.repetir + 1) % 3; pintaPlayer(p) }, LinearLayout.LayoutParams(0, d(56), 1f))
-        col.addView(ctl, lp(-1, -2).apply { topMargin = d(14) })
-        val cast = LinearLayout(this).apply { tag = "cast"; orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(14), d(12), d(14), d(12)) }
-        cast.addView(ImageView(this).apply { setImageResource(R.drawable.ic_tv); setColorFilter(Color.WHITE) }, lp(d(22), d(22)))
-        val cc = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(12), 0, d(8), 0) }
-        cc.addView(txt("", 15f, Color.WHITE, true).apply { tag = "castT" }); cc.addView(txt("", 12f, Color.parseColor("#E9D5FF")).apply { tag = "castS" })
-        cast.addView(cc, LinearLayout.LayoutParams(0, -2, 1f))
-        cast.addView(txt("", 12f, Color.WHITE, true).apply { tag = "castB"; setPadding(d(12), d(5), d(12), d(5)); background = redondo(Color.TRANSPARENT, 99, 1, Color.WHITE) })
-        toque(cast) { escolheOnde() }
-        col.addView(cast, lp(-1, -2).apply { topMargin = d(16) })
+        val shufBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        shufBox.addView(ic(R.drawable.pl_shuffle, "shuf", 40, 6) { Fila.embaralhaResto(); pintaPlayer(p) }, lp(d(40), d(40)))
+        shufBox.addView(View(this).apply { tag = "shufDot"; background = redondo(ACC, 99) }, lp(d(5), d(5)))
+        ctl.addView(shufBox, LinearLayout.LayoutParams(0, d(56), 1f))
+        ctl.addView(FrameLayout(this).apply { addView(ic(R.drawable.pl_prev, "ant", 44, 8) { Fila.anterior() }, FrameLayout.LayoutParams(d(44), d(44), Gravity.CENTER)) }, LinearLayout.LayoutParams(0, d(56), 1f))
+        ctl.addView(ic(R.drawable.pl_pause, "play", 76, 0) { Fila.alterna() }, lp(d(76), d(76)))
+        ctl.addView(FrameLayout(this).apply { addView(ic(R.drawable.pl_next, "prox", 44, 8) { Fila.proxima() }, FrameLayout.LayoutParams(d(44), d(44), Gravity.CENTER)) }, LinearLayout.LayoutParams(0, d(56), 1f))
+        ctl.addView(FrameLayout(this).apply { addView(ic(R.drawable.pl_timer, "timer", 42, 6) { escolheTimer { pintaPlayer(p) } }, FrameLayout.LayoutParams(d(42), d(42), Gravity.CENTER)) }, LinearLayout.LayoutParams(0, d(56), 1f))
+        col.addView(ctl, lp(-1, -2).apply { topMargin = d(16) })
+        // linha de baixo: dispositivos (TV) · compartilhar · fila
+        val bx = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        bx.addView(ic(R.drawable.pl_disp, "disp", 40, 6) { escolheOnde() }, lp(d(40), d(40)))
+        bx.addView(txt("", 12f, ACC, true).apply { tag = "castS"; setPadding(d(8), 0, d(8), 0); toque(this) { escolheOnde() } }, LinearLayout.LayoutParams(0, -2, 1f))
+        bx.addView(ic(R.drawable.pl_share, "share", 40, 7) { compartilha() }, lp(d(40), d(40)).apply { rightMargin = d(18) })
+        bx.addView(ic(R.drawable.pl_fila, "fila", 40, 6) { mostraFila() }, lp(d(40), d(40)))
+        col.addView(bx, lp(-1, -2).apply { topMargin = d(22) })
         val vol = LinearLayout(this).apply { tag = "vol"; orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        fun vb(s: String, dl: Int) = txt(s, 15f, INK, true).apply { gravity = Gravity.CENTER; background = redondo(CHIP, 99); setPadding(d(14), d(8), d(14), d(8)); toque(this) { Tv.volume(dl) } }
+        fun vb(s: String, dl: Int) = txt(s, 15f, INK, true).apply { gravity = Gravity.CENTER; background = redondo(Color.argb(50, 255, 255, 255), 99); setPadding(d(14), d(8), d(14), d(8)); toque(this) { Tv.volume(dl) } }
         vol.addView(vb("🔉  −", -5)); vol.addView(txt("Volume da TV", 12f, SOFT).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f)); vol.addView(vb("+  🔊", 5))
-        col.addView(vol, lp(-1, -2).apply { topMargin = d(10) })
-        col.addView(txt("", 12f, SOFT).apply { tag = "seguir"; setPadding(0, d(14), 0, 0); toque(this) { mostraFila() } })
+        col.addView(vol, lp(-1, -2).apply { topMargin = d(14) })
         root.addView(p, FrameLayout.LayoutParams(-1, -1))
         p.translationY = root.height.toFloat(); p.animate().translationY(0f).setDuration(250).start()
         player = p
@@ -843,25 +943,45 @@ class MainActivity : Activity() {
         p.animate().translationY(root.height.toFloat()).setDuration(220).withEndAction { root.removeView(p) }.start()
     }
 
+    private var pCorId = ""
     private fun pintaPlayer(p: View) {
         val f = Fila.atual ?: return
         p.findViewWithTag<TextView>("origem").text = Fila.origem
         if (pCapaId != f.id) { pCapaId = f.id; pCapa?.let { Img.carrega(it, f.capa) } }
+        if (pCorId != f.id) { pCorId = f.id; Img.cor(f.capa) { c -> if (pCorId == f.id) p.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(c, Color.parseColor("#151515"), Color.parseColor("#121212"))) } }
         p.findViewWithTag<TextView>("tit").text = f.musica
         p.findViewWithTag<TextView>("art").text = f.artista
-        p.findViewWithTag<TextView>("hrt").text = if (Store.curtiu(f.id)) "♥" else "♡"
-        p.findViewWithTag<TextView>("play").text = if (Fila.tocando) "❚❚" else "▶"
-        p.findViewWithTag<TextView>("shuf").setTextColor(if (Fila.aleatorio) ACC else INK)
-        p.findViewWithTag<TextView>("rep").apply { setTextColor(if (Fila.repetir > 0) ACC else INK); text = if (Fila.repetir == 2) "↻¹" else "↻" }
-        val cast = p.findViewWithTag<LinearLayout>("cast")
-        cast.background = if (Fila.naTv) degrade(Color.parseColor("#9333EA"), Color.parseColor("#3B82F6"), 14, GradientDrawable.Orientation.LEFT_RIGHT) else redondo(CARD, 14, 1, Color.parseColor("#3B3670"))
-        p.findViewWithTag<TextView>("castT").text = if (Fila.naTv) "Tocando no BeatTV" else "Tocar no BeatTV"
-        p.findViewWithTag<TextView>("castS").text = if (Fila.naTv) subTv().removePrefix("Tocando no BeatTV · ") else "Manda essa música pras TVs"
-        p.findViewWithTag<TextView>("castB").text = if (Fila.naTv) "Trocar" else "Ligar"
+        p.findViewWithTag<ImageView>("hrt").apply { if (Store.curtiu(f.id)) setColorFilter(ACC) else clearColorFilter() }
+        p.findViewWithTag<ImageView>("play").setImageResource(if (Fila.tocando) R.drawable.pl_pause else R.drawable.pl_play)
+        p.findViewWithTag<ImageView>("shuf").apply { if (Fila.aleatorio) clearColorFilter() else setColorFilter(Color.WHITE) }
+        p.findViewWithTag<View>("shufDot").visibility = if (Fila.aleatorio) View.VISIBLE else View.INVISIBLE
+        p.findViewWithTag<ImageView>("ant").alpha = if (Fila.idx > 0 || Fila.pos() > 4000) 1f else 0.35f
+        p.findViewWithTag<ImageView>("timer").apply { if (Fila.timerAte > 0 || Fila.timerFimMusica) setColorFilter(ACC) else clearColorFilter() }
+        p.findViewWithTag<ImageView>("disp").apply { if (Fila.naTv) setColorFilter(ACC) else clearColorFilter() }
+        p.findViewWithTag<TextView>("castS").text = if (Fila.naTv) textoTv().removePrefix("Tocando no ") else ""
         p.findViewWithTag<View>("vol").visibility = if (Fila.naTv && Tv.ligado) View.VISIBLE else View.GONE
-        val prox = Fila.lista.getOrNull(Fila.idx + 1)
-        p.findViewWithTag<TextView>("seguir").text = if (prox != null) "A seguir   ${prox.musica} · ${prox.artista}   ›" else "Fim da fila"
         tempoPlayer(p)
+    }
+
+    private fun compartilha() {
+        val f = Fila.atual ?: return
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "${f.musica} · ${f.artista}\nhttps://youtu.be/${f.id}"), "Compartilhar música"))
+    }
+
+    private fun menuPlayer() {
+        val f = Fila.atual ?: return
+        val rep = when (Fila.repetir) { 0 -> "Repetir: desligado"; 1 -> "Repetir: a lista"; else -> "Repetir: esta música" }
+        val ops = arrayOf("↻  $rep", "♪  Pôr na playlist", "⤵  Tocar a seguir", "⇪  Compartilhar", "⏱  Timer")
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(f.musica).setItems(ops) { _, w ->
+            when (w) {
+                0 -> { Fila.repetir = (Fila.repetir + 1) % 3; aviso(when (Fila.repetir) { 0 -> "Repetir desligado"; 1 -> "Repetindo a lista"; else -> "Repetindo esta música" }) }
+                1 -> escolhePlaylist(f)
+                2 -> { Fila.adicionaProxima(f); aviso("Toca depois dessa") }
+                3 -> compartilha()
+                4 -> escolheTimer { player?.let { pintaPlayer(it) } }
+            }
+        }.show()
     }
 
     private fun tempoPlayer(p: View) {
@@ -1030,7 +1150,7 @@ class MainActivity : Activity() {
         val et = EditText(this).apply { hint = "Seu nome"; setPadding(d(20), d(14), d(20), d(14)) }
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Bem-vindo ao SoundBeat!")
             .setMessage("Como você se chama?").setView(et)
-            .setPositiveButton("Pronto") { _, _ -> Store.nome = et.text.toString().trim().take(20); if (aba == 0) mostraAba(0) }
+            .setPositiveButton("Pronto") { _, _ -> Store.nome = et.text.toString().trim().take(20); while (pilha.isNotEmpty()) fechaTela(); mostraAba(aba) }
             .setNegativeButton("Pular") { _, _ -> Store.nome = " " }.show()
     }
 

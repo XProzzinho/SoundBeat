@@ -107,6 +107,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            gaveta != null -> { root.removeView(gaveta); gaveta = null }
             player != null -> fechaPlayer()
             pilha.isNotEmpty() -> fechaTela()
             aba != 0 -> mostraAba(0)
@@ -870,12 +871,133 @@ class MainActivity : Activity() {
         p.findViewWithTag<TextView>("t2").text = fmt(d)
     }
 
+    // ================================================================ FILA (gaveta de baixo)
+    private var gaveta: View? = null
     private fun mostraFila() {
-        val l = Fila.lista
-        if (l.isEmpty()) return
-        val nomes = l.mapIndexed { i, f -> (if (i == Fila.idx) "▶ " else "") + f.musica + " · " + f.artista }.toTypedArray()
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Fila (${l.size})")
-            .setItems(nomes) { _, w -> Fila.pulaPara(w) }.show()
+        if (Fila.lista.isEmpty() || gaveta != null) return
+        val fundo = FrameLayout(this).apply { setBackgroundColor(Color.argb(150, 0, 0, 0)); isClickable = true }
+        val g = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true
+            background = GradientDrawable().apply { setColor(Color.parseColor("#242424")); cornerRadii = FloatArray(8) { i -> if (i < 4) d(26f) else 0f } }
+            setPadding(d(18), d(10), d(18), d(14))
+        }
+        g.addView(View(this).apply { background = redondo(Color.parseColor("#5A5A5A"), 99) }, lp(d(44), d(5)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = d(14) })
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sv.addView(col)
+        g.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        // botões de baixo
+        val bts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, d(10), 0, 0) }
+        fun botao(ic: String, nome: String, on: Boolean, f: () -> Unit) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = redondo(Color.parseColor("#333333"), 14); setPadding(d(8), d(10), d(8), d(10))
+            addView(txt(ic, 24f, if (on) ACC else INK).apply { gravity = Gravity.CENTER })
+            addView(txt(nome, 12f, if (on) ACC else INK, true).apply { gravity = Gravity.CENTER })
+            toque(this, f)
+        }
+        g.addView(bts, lp(-1, -2))
+        val alto = (resources.displayMetrics.heightPixels * 0.78).toInt()
+        fundo.addView(g, FrameLayout.LayoutParams(-1, alto, Gravity.BOTTOM))
+        root.addView(fundo, FrameLayout.LayoutParams(-1, -1))
+        gaveta = fundo
+        fun fecha() { val v = gaveta ?: return; gaveta = null; g.animate().translationY(alto.toFloat()).setDuration(200).withEndAction { root.removeView(v) }.start() }
+        toque(fundo) { fecha() }
+        // arrastar a barrinha pra baixo fecha
+        g.getChildAt(0).setOnTouchListener(object : View.OnTouchListener {
+            var y0 = 0f
+            override fun onTouch(v: View, e: android.view.MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> y0 = e.rawY
+                    android.view.MotionEvent.ACTION_MOVE -> g.translationY = (e.rawY - y0).coerceAtLeast(0f)
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> if (g.translationY > d(120)) fecha() else g.animate().translationY(0f).setDuration(150).start()
+                }
+                return true
+            }
+        })
+
+        fun pinta() {
+            col.removeAllViews(); bts.removeAllViews()
+            val l = Fila.lista; val at = Fila.atual ?: return
+            col.addView(txt("Fila", 24f, INK, true))
+            col.addView(txt(android.text.SpannableStringBuilder("Tocando ").append(Fila.origem, android.text.style.StyleSpan(Typeface.BOLD), 0), 14f, SOFT).apply { setPadding(0, d(2), 0, d(16)) })
+            // a que está tocando
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            r.addView(capaView(at.capa, 6), lp(d(56), d(56)))
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(14), 0, d(8), 0) }
+            t.addView(txt((if (Fila.tocando) "▮▮▮ " else "") + at.musica, 16f, ACC, true))
+            t.addView(txt(at.artista, 13f, SOFT))
+            r.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(txt(if (Fila.tocando) "❚❚" else "▶", 18f, Color.BLACK, true).apply { gravity = Gravity.CENTER; background = redondo(Color.WHITE, 99); toque(this) { Fila.alterna(); ui.postDelayed({ pinta() }, 300) } }, lp(d(46), d(46)))
+            col.addView(r)
+            // próximas
+            val prox = l.drop(Fila.idx + 1)
+            if (prox.isNotEmpty()) {
+                val cab = when { Fila.aleatorio -> "⤨  Tocando em ordem aleatória"; Fila.continuacao.isNotEmpty() && Fila.idx + 1 >= l.size - 15 -> "A seguir · com base em ${Fila.continuacao}"; else -> "A seguir" }
+                col.addView(txt(cab, 14f, INK).apply { setPadding(0, d(22), 0, d(8)) })
+            } else col.addView(txt("Procurando mais músicas parecidas…", 13f, SOFT).apply { setPadding(0, d(22), 0, 0) })
+            val linhas = ArrayList<View>()
+            prox.forEachIndexed { k, f ->
+                val pos = Fila.idx + 1 + k
+                val lin = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(8), 0, d(8)); setBackgroundColor(Color.parseColor("#242424")) }
+                lin.addView(capaView(f.capa, 6), lp(d(56), d(56)))
+                val tt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(14), 0, d(8), 0) }
+                tt.addView(txt(f.musica, 16f, INK)); tt.addView(txt(f.artista, 13f, SOFT))
+                lin.addView(tt, LinearLayout.LayoutParams(0, -2, 1f))
+                val alca = txt("≡", 26f, SOFT).apply { gravity = Gravity.CENTER; setPadding(d(12), 0, d(4), 0) }
+                lin.addView(alca, lp(d(46), d(56)))
+                toque(lin) { Fila.pulaPara(pos); pinta() }
+                lin.setOnLongClickListener {
+                    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(f.musica)
+                        .setItems(arrayOf("Tocar agora", "Tirar da fila")) { _, w -> if (w == 0) Fila.pulaPara(pos) else Fila.remove(pos); pinta() }.show(); true
+                }
+                // segurar o ≡ e arrastar muda a ordem
+                alca.setOnTouchListener(object : View.OnTouchListener {
+                    var y0 = 0f; var atualK = k
+                    override fun onTouch(v: View, e: android.view.MotionEvent): Boolean {
+                        val h = lin.height.toFloat().coerceAtLeast(1f)
+                        when (e.actionMasked) {
+                            android.view.MotionEvent.ACTION_DOWN -> { y0 = e.rawY; atualK = k; lin.elevation = d(8f); lin.setBackgroundColor(Color.parseColor("#3A3A3A")); sv.requestDisallowInterceptTouchEvent(true) }
+                            android.view.MotionEvent.ACTION_MOVE -> {
+                                val dy = e.rawY - y0
+                                lin.translationY = dy
+                                val alvo = (k + Math.round(dy / h)).coerceIn(0, linhas.size - 1)
+                                if (alvo != atualK) {
+                                    atualK = alvo
+                                    linhas.forEachIndexed { j, o -> if (o !== lin) o.animate().translationY(when { j in (k + 1)..alvo -> -h; j in alvo until k -> h; else -> 0f }).setDuration(120).start() }
+                                }
+                            }
+                            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                                sv.requestDisallowInterceptTouchEvent(false)
+                                if (atualK != k) Fila.move(pos, Fila.idx + 1 + atualK)
+                                pinta()
+                            }
+                        }
+                        return true
+                    }
+                })
+                linhas += lin; col.addView(lin)
+            }
+            // botões
+            bts.addView(botao("⤨", "Ordem aleatória", Fila.aleatorio) { Fila.embaralhaResto(); pinta() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(10) })
+            val tm = when { Fila.timerFimMusica -> "Fim da música"; Fila.timerAte > 0 -> "Timer · " + ((Fila.timerAte - System.currentTimeMillis()) / 60000 + 1) + " min"; else -> "Timer" }
+            bts.addView(botao("⏱", tm, Fila.timerAte > 0 || Fila.timerFimMusica) { escolheTimer { pinta() } }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        pinta()
+        val ouvinteFila: () -> Unit = { if (gaveta === fundo && !arrastandoFila) pinta() }
+        Fila.ouvintes += ouvinteFila
+        fundo.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) { Fila.ouvintes -= ouvinteFila }
+        })
+        g.translationY = alto.toFloat(); g.animate().translationY(0f).setDuration(240).start()
+    }
+    private var arrastandoFila = false
+
+    private fun escolheTimer(depois: () -> Unit) {
+        val ops = arrayOf("Desligar timer", "5 minutos", "15 minutos", "30 minutos", "45 minutos", "1 hora", "Fim da música")
+        val mins = intArrayOf(0, 5, 15, 30, 45, 60, -1)
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Parar a música em…").setItems(ops) { _, w ->
+            Fila.timer(mins[w]); aviso(if (w == 0) "Timer desligado" else "A música para em: ${ops[w].lowercase()}"); depois()
+        }.show()
     }
 
     // ================================================================ ONDE TOCAR (celular / BeatTV)

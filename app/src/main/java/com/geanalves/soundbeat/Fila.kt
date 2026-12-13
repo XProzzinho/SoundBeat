@@ -24,13 +24,16 @@ object Fila {
         // lembra se da última vez estava tocando na TV
         if (Store.naTv && Tv.instalado(app)) { Tv.liga(app); Tv.ativa(true, false) }
         Celular.aoMudar = { avisa(); PlayService.atualiza(app) }
-        Celular.aoAcabar = { if (!naTv) { if (repetir == 2) Celular.vai(0).also { Celular.play() } else proxima(true) } }
+        Celular.aoAcabar = { if (timerFimMusica) { timerFimMusica = false; avisa() } else if (!naTv) { if (repetir == 2) Celular.vai(0).also { Celular.play() } else proxima(true) } }
         Celular.aoErro = { if (!naTv) ui.postDelayed({ proxima(true) }, 800) }  // vídeo que não deixa tocar fora do YouTube: pula
         Tv.aoMudar = {
             // a TV passou pra próxima sozinha: acompanha
             if (naTv && Tv.id.isNotEmpty() && Tv.id != atual?.id) {
                 val i = lista.indexOfFirst { it.id == Tv.id }
-                if (i >= 0) { idx = i; atual?.let { Store.tocou(it) } }
+                if (i >= 0) {
+                    if (timerFimMusica) { timerFimMusica = false; Tv.pausa() }
+                    idx = i; atual?.let { Store.tocou(it) }; completa()
+                }
             }
             avisa(); PlayService.atualiza(app)
         }
@@ -38,7 +41,7 @@ object Fila {
 
     fun toca(l: List<Yt.Found>, inicio: Int, de: String) {
         if (l.isEmpty()) return
-        lista = l.toMutableList(); origem = de
+        lista = l.toMutableList(); origem = de; continuacao = ""
         if (aleatorio) { val f = lista.removeAt(inicio); lista.shuffle(); lista.add(0, f); idx = 0 } else idx = inicio
         tocaAtual()
     }
@@ -48,8 +51,53 @@ object Fila {
         toca(listOf(f), 0, de)
     }
 
-    fun adicionaProxima(f: Yt.Found) { if (idx < 0) { tocaAgora(f); return }; lista.add(idx + 1, f); if (naTv) Tv.toca(lista.drop(idx)); avisa() }
-    fun adicionaFim(f: Yt.Found) { if (idx < 0) { tocaAgora(f); return }; lista.add(f); if (naTv) Tv.toca(lista.drop(idx)); avisa() }
+    fun adicionaProxima(f: Yt.Found) { if (idx < 0) { tocaAgora(f); return }; lista.add(idx + 1, f); if (naTv) Tv.poe(listOf(f), true); avisa() }
+    fun adicionaFim(f: Yt.Found) { if (idx < 0) { tocaAgora(f); return }; lista.add(f); if (naTv) Tv.poe(listOf(f)); avisa() }
+
+    // ---- continua sozinha: quando a fila está acabando, põe músicas parecidas
+    var continuacao = ""; private set
+    private var completando = false
+    private fun completa() {
+        val base = atual ?: return
+        if (completando || idx < lista.size - 2) return
+        completando = true
+        kotlin.concurrent.thread {
+            val novas = try { Yt.busca("${base.artista} músicas").list } catch (_: Exception) { emptyList() }
+            ui.post {
+                completando = false
+                val add = novas.filter { n -> lista.none { it.id == n.id } }.shuffled().take(15)
+                if (add.isEmpty()) return@post
+                lista.addAll(add); continuacao = base.artista
+                if (naTv) Tv.poe(add)   // a TV recebe as novas no fim, sem recomeçar a atual
+                avisa()
+            }
+        }
+    }
+
+    fun move(de: Int, para: Int) {
+        if (de !in lista.indices || para !in lista.indices || de == idx || para <= idx) return
+        val f = lista.removeAt(de); lista.add(para, f); avisa()
+    }
+    fun remove(i: Int) { if (i in lista.indices && i != idx) { lista.removeAt(i); if (i < idx) idx--; avisa() } }
+
+    fun embaralhaResto() {
+        aleatorio = !aleatorio
+        if (aleatorio && idx + 1 < lista.size) { val resto = lista.subList(idx + 1, lista.size).shuffled(); while (lista.size > idx + 1) lista.removeAt(lista.size - 1); lista.addAll(resto) }
+        avisa()
+    }
+
+    // ---- timer pra dormir
+    var timerAte = 0L; private set
+    var timerFimMusica = false; private set
+    private val timerCheca = object : Runnable { override fun run() {
+        if (timerAte > 0 && System.currentTimeMillis() >= timerAte) { timerAte = 0; if (tocando) alterna(); avisa(); return }
+        if (timerAte > 0) ui.postDelayed(this, 5000)
+    } }
+    fun timer(min: Int) {
+        ui.removeCallbacks(timerCheca); timerFimMusica = false; timerAte = 0
+        when { min == -1 -> timerFimMusica = true; min > 0 -> { timerAte = System.currentTimeMillis() + min * 60_000L; ui.post(timerCheca) } }
+        avisa()
+    }
 
     private fun tocaAtual() {
         val f = atual ?: return
@@ -57,6 +105,7 @@ object Fila {
         if (naTv) { Tv.toca(lista.drop(idx).take(40)); Celular.para() } else Celular.toca(f.id)
         PlayService.liga(app)
         avisa()
+        completa()
     }
 
     fun proxima(sozinha: Boolean = false) {

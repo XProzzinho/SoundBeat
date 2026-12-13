@@ -10,11 +10,23 @@ import java.net.URLEncoder
 object Yt {
     data class Found(val id: String, val title: String, val channel: String, val durMs: Long, val views: String = "", val ago: String = "") {
         /** "Nando Moreno - O Homem Dela Sou Eu (Part. Zé Neto)" -> música e artista separados */
-        val musica: String get() = limpa(title).let { c -> if (c.contains(" - ")) c.substringAfter(" - ").trim() else c }
-        val artista: String get() = limpa(title).let { c -> if (c.contains(" - ")) c.substringBefore(" - ").trim() else channel.removeSuffix(" - Topic").removeSuffix("VEVO") }
+        private val partes: Pair<String, String> get() {
+            val canal = channel.removeSuffix(" - Topic").removeSuffix("VEVO").trim()
+            val pedacos = limpa(title).split(Regex(" [-–—|] ")).map { it.trim() }.filter { it.isNotBlank() && !LIXO.matches(it) }
+            if (pedacos.size < 2) return (pedacos.firstOrNull() ?: title) to canal
+            var a = pedacos[0]; var m = pedacos[1]
+            // descobre qual lado é o cantor: o que tem o nome do canal, ou o que tem vírgula/MC/feat
+            fun pareceCantor(x: String) = (canal.length > 2 && (x.contains(canal, true) || canal.contains(x, true))) ||
+                Regex("""(,|\bMC\b|\bfeat\b|\bft\.|\bpart\.?|\be\b .+|&)""", RegexOption.IGNORE_CASE).containsMatchIn(x)
+            if (pareceCantor(m) && !pareceCantor(a)) { val t = a; a = m; m = t }
+            return m to a
+        }
+        val musica: String get() = partes.first
+        val artista: String get() = partes.second
         val capa: String get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
         fun json() = JSONObject().put("id", id).put("t", title).put("c", channel).put("d", durMs)
         companion object {
+            private val LIXO = Regex("""(?i)\s*(clipe|v[ií]deo|video)\s*(oficial|official)?\s*|\s*(official\s*(music\s*)?video|lyric(s)?\s*video|visualizer|[aá]udio oficial|letra)\s*""")
             fun limpa(t: String) = t.replace(Regex("""\s*[\(\[][^\)\]]*[\)\]]"""), "").replace(Regex("""\s*\|.*$"""), "").trim().ifBlank { t }
             fun de(j: JSONObject) = Found(j.optString("id"), j.optString("t"), j.optString("c"), j.optLong("d"))
         }

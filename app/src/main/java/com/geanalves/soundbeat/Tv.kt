@@ -103,6 +103,16 @@ object Tv {
         })
         id = lista.firstOrNull()?.id ?: ""; pos = 0; tocando = true; posAt = System.currentTimeMillis()
     }
+    /** só acrescenta na fila da TV (frente = toca logo depois da atual) */
+    fun poe(lista: List<Yt.Found>, frente: Boolean = false) {
+        if (lista.isEmpty()) return
+        manda(Bundle().apply {
+            putString("acao", "poe"); putBoolean("frente", frente)
+            putStringArrayList("ids", ArrayList(lista.map { it.id }))
+            putStringArrayList("titulos", ArrayList(lista.map { it.title }))
+            putLongArray("durs", lista.map { it.durMs }.toLongArray())
+        })
+    }
     fun pausa() { tocando = false; manda(Bundle().apply { putString("acao", "pausa") }) }
     fun continua() { tocando = true; posAt = System.currentTimeMillis(); manda(Bundle().apply { putString("acao", "continua") }) }
     fun vai(ms: Long) { pos = ms; posAt = System.currentTimeMillis(); manda(Bundle().apply { putString("acao", "ir"); putLong("ms", ms) }) }

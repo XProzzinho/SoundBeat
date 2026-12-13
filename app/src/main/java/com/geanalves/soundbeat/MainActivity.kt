@@ -877,7 +877,7 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(22), d(18), d(22), d(18)) }
         p.addView(col, FrameLayout.LayoutParams(-1, -1))
         val hd = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        hd.addView(txt("⌄", 30f, INK).apply { setPadding(0, 0, d(10), d(6)); toque(this) { fechaPlayer() } })
+        hd.addView(ImageView(this).apply { setImageResource(R.drawable.cn_desce); setPadding(d(6), d(6), d(6), d(6)); toque(this) { fechaPlayer() } }, lp(d(40), d(40)))
         val hdT = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         hdT.addView(txt("TOCANDO DA PLAYLIST", 10f, SOFT, true).apply { letterSpacing = 0.12f; gravity = Gravity.CENTER })
         hdT.addView(txt("", 13f, INK, true).apply { tag = "origem"; gravity = Gravity.CENTER })
@@ -1121,28 +1121,96 @@ class MainActivity : Activity() {
     }
 
     // ================================================================ ONDE TOCAR (celular / BeatTV)
-    private fun escolheOnde() {
-        if (!Tv.instalado(this)) {
-            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Precisa do BeatPlay")
-                .setMessage("Pra tocar no BeatTV, instale o BeatPlay neste celular. Ele é quem manda a música pras TVs.")
-                .setPositiveButton("Baixar o BeatPlay") { _, _ ->
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/XProzzinho/Trasmiplay/releases/latest/download/Transmiplay.apk")))
-                }.setNegativeButton("Agora não", null).show()
-            return
+    /** gaveta de baixo genérica (mesmo jeito da fila) */
+    private fun gaveta(fracao: Double, monta: (LinearLayout, () -> Unit) -> Unit) {
+        if (gaveta != null) return
+        val fundo = FrameLayout(this).apply { setBackgroundColor(Color.argb(150, 0, 0, 0)); isClickable = true }
+        val g = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true
+            background = GradientDrawable().apply { setColor(Color.parseColor("#242424")); cornerRadii = FloatArray(8) { i -> if (i < 4) d(26f) else 0f } }
+            setPadding(d(16), d(10), d(16), d(16))
         }
-        Tv.liga(this)
-        val tvs = when { Tv.erro.isNotEmpty() -> Tv.erro; !Tv.ligado -> "conectando…"; Tv.tvs.isEmpty() -> "abra o BeatTV na TV"; else -> Tv.tvs.joinToString(", ") }
-        val ops = arrayOf((if (!Fila.naTv) "✓  " else "     ") + "📱  Este celular", (if (Fila.naTv) "✓  " else "     ") + "📺  BeatTV  ($tvs)")
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Tocar onde?")
-            .setItems(ops) { _, w ->
-                if (w == 1) {
-                    if (!Fila.naTv) Fila.mandaPraTv(true) else Fila.atual?.let { Fila.pulaPara(Fila.idx) }  // já na TV: manda de novo
-                    if (Fila.atual == null) aviso("Pronto! Agora escolha uma música que ela toca na TV")
-                }
-                if (w == 0 && Fila.naTv) Fila.mandaPraTv(false)
-                mostraAba(aba)
-            }.show()
+        g.addView(View(this).apply { background = redondo(Color.parseColor("#5A5A5A"), 99) }, lp(d(44), d(5)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = d(16) })
+        val alto = (resources.displayMetrics.heightPixels * fracao).toInt()
+        fundo.addView(g, FrameLayout.LayoutParams(-1, alto, Gravity.BOTTOM))
+        root.addView(fundo, FrameLayout.LayoutParams(-1, -1)); gaveta = fundo
+        fun fecha() { val v = gaveta ?: return; gaveta = null; g.animate().translationY(alto.toFloat()).setDuration(200).withEndAction { root.removeView(v) }.start() }
+        toque(fundo) { fecha() }
+        monta(g) { fecha() }
+        g.translationY = alto.toFloat(); g.animate().translationY(0f).setDuration(240).start()
+    }
+
+    // ================================================================ CONNECT (onde tocar: celular / BeatTV / Bluetooth)
+    private fun escolheOnde() {
+        if (Tv.instalado(this)) Tv.liga(this)
+        gaveta(0.68) { g, fecha ->
+            val sv = ScrollView(this); val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            sv.addView(col); g.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+            col.addView(txt("Connect", 24f, INK, true).apply { setPadding(d(4), 0, 0, d(14)) })
+            val f = Fila.atual
+            val tocandoTxt = if (f != null) "${f.musica} — ${f.artista}" else ""
+            fun icone(res: Int, cor: Int?, tam: Int) = ImageView(this).apply { setImageResource(res); if (cor != null) setColorFilter(cor) }.let { it to tam }
+            // cartão do aparelho que está tocando agora
+            fun cartao(nome: String, sub: String, ic: Int) = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = redondo(Color.parseColor("#333333"), 22); setPadding(d(20), d(20), d(20), d(20))
+                val t = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                t.addView(txt(nome, 24f, INK, true))
+                if (sub.isNotEmpty()) t.addView(txt(sub, 14f, ACC, linhas = 2).apply { setPadding(0, d(6), 0, 0) })
+                addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(ImageView(this@MainActivity).apply { setImageResource(ic); setColorFilter(ACC) }, lp(d(44), d(44)))
+            }
+            // linha de outro aparelho
+            fun linha(ic: Int, nome: String, sub: String?, subIc: Int?, acao: () -> Unit) = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(6), d(14), d(6), d(14))
+                addView(ImageView(this@MainActivity).apply { setImageResource(ic) }, lp(d(34), d(34)))
+                val t = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(d(18), 0, 0, 0) }
+                t.addView(txt(nome, 18f, INK))
+                if (sub != null) t.addView(LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(3), 0, 0)
+                    if (subIc != null) addView(ImageView(this@MainActivity).apply { setImageResource(subIc); setColorFilter(SOFT) }, lp(d(16), d(16)))
+                    addView(txt(sub, 13f, SOFT, linhas = 2).apply { setPadding(d(if (subIc != null) 7 else 0), 0, 0, 0) }) })
+                addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+                toque(this) { acao() }
+            }
+            val tvNome = when { !Tv.instalado(this) -> "BeatTV"; Tv.tvs.size == 1 -> Tv.tvs[0]; Tv.tvs.size > 1 -> "Todas as TVs"; else -> "BeatTV" }
+            val tvSub = when {
+                !Tv.instalado(this) -> "Instale o BeatPlay pra tocar na TV"
+                Tv.erro.isNotEmpty() -> Tv.erro
+                !Tv.ligado -> "Conectando no BeatPlay…"
+                Tv.tvs.isEmpty() -> "Abra o BeatTV na TV"
+                Tv.tvs.size > 1 -> "BeatTV · " + Tv.tvs.joinToString(" · ")
+                else -> "BeatTV"
+            }
+            val tvIc = if (Tv.tvs.size > 1) R.drawable.cn_grupo else R.drawable.cn_tv
+            val irTv = {
+                if (!Tv.instalado(this)) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/XProzzinho/Trasmiplay/releases/latest/download/Transmiplay.apk")))
+                else { if (!Fila.naTv) Fila.mandaPraTv(true) else Fila.atual?.let { Fila.pulaPara(Fila.idx) }; if (Fila.atual == null) aviso("Pronto! Escolha uma música que ela toca na TV"); mostraAba(aba) }
+                fecha()
+            }
+            if (Fila.naTv) {
+                col.addView(cartao(tvNome, if (tocandoTxt.isNotEmpty()) tocandoTxt else tvSub, tvIc).apply { toque(this) { irTv() } })
+                col.addView(linha(R.drawable.cn_celular, "Este telefone", null, null) { Fila.mandaPraTv(false); mostraAba(aba); fecha() }, lp(-1, -2).apply { topMargin = d(8) })
+            } else {
+                col.addView(cartao("Este telefone", tocandoTxt, R.drawable.cn_celular))
+                col.addView(linha(tvIc, tvNome, tvSub, R.drawable.cn_cast) { irTv() }, lp(-1, -2).apply { topMargin = d(8) })
+            }
+            if (Fila.naTv && Tv.ligado && Tv.tvs.isNotEmpty()) {
+                col.addView(txt("Volume da TV", 14f, SOFT, true).apply { setPadding(d(6), d(18), 0, d(8)) })
+                val v = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                fun vb(t: String, dl: Int) = txt(t, 16f, INK, true).apply { gravity = Gravity.CENTER; background = redondo(Color.parseColor("#333333"), 14); setPadding(0, d(12), 0, d(12)); toque(this) { Tv.volume(dl) } }
+                v.addView(vb("🔉  Mais baixo", -5), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(10) }); v.addView(vb("🔊  Mais alto", 5), LinearLayout.LayoutParams(0, -2, 1f))
+                col.addView(v)
+            }
+            col.addView(txt("Outros aparelhos", 15f, SOFT, true).apply { setPadding(d(6), d(22), 0, d(4)) })
+            col.addView(linha(R.drawable.cn_caixa, "Caixinha ou fone Bluetooth", "Conecte no celular que o som sai nela", null) {
+                try { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } catch (_: Exception) {}; fecha() })
+            // botão de baixo: Bluetooth
+            g.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = redondo(Color.parseColor("#2E2E2E"), 12); setPadding(0, d(14), 0, d(14))
+                addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.cn_bt) }, lp(d(30), d(30)))
+                addView(txt("Encontre dispositivos Bluetooth", 14f, INK).apply { setPadding(0, d(8), 0, 0) })
+                toque(this) { try { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } catch (_: Exception) {}; fecha() }
+            }, lp(-1, -2).apply { topMargin = d(10) })
+        }
     }
 
     // ================================================================ nome + atualização

@@ -117,6 +117,16 @@ object Yt {
         return Page(out.distinctBy { it.id }, token(root))
     }
 
+    /** sugestões enquanto digita (as mesmas da caixa de busca do YouTube) */
+    fun sugestoes(q: String): List<String> {
+        val c = URL("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=pt-BR&gl=BR&ie=utf-8&oe=utf-8&q=" + URLEncoder.encode(q, "UTF-8"))
+            .openConnection() as HttpURLConnection
+        c.connectTimeout = 4000; c.readTimeout = 4000
+        c.setRequestProperty("User-Agent", UA)
+        val a = JSONArray(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }).getJSONArray(1)
+        return List(a.length()) { a.getString(it) }
+    }
+
     fun mais(next: String): Page {
         var pg = maisUma(next); var n = 0
         while (pg.list.isEmpty() && pg.next != null && n++ < 3) pg = maisUma(pg.next!!)

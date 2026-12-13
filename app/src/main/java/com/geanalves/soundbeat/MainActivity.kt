@@ -298,6 +298,49 @@ class MainActivity : Activity() {
         else -> "Tocando no BeatTV · " + Tv.tvs.joinToString(" · ")
     }
 
+    private var busca: (String) -> Unit = {}
+    private var ignoraTexto = false
+
+    /** linha de sugestão: 🔍 texto … ↖ (põe o texto na caixa pra completar) */
+    private fun linhaSugestao(t: String, ic: String, aoTocar: () -> Unit, aoSeta: (() -> Unit)?): View {
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(11), 0, d(11)) }
+        r.addView(txt(ic, 18f, SOFT).apply { gravity = Gravity.CENTER }, lp(d(28), -2))
+        r.addView(txt(t, 16f, INK).apply { setPadding(d(12), 0, d(8), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (aoSeta != null) r.addView(txt("↖", 18f, SOFT).apply { setPadding(d(14), 0, d(4), 0); toque(this) { aoSeta() } })
+        toque(r, aoTocar)
+        return r
+    }
+
+    /** resultado igual ao do YouTube: capa grande com o tempo, título, canal · visualizações · quando */
+    private fun cardYt(f: Yt.Found, aoTocar: () -> Unit): View {
+        val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, d(8), 0, d(14)) }
+        val w = resources.displayMetrics.widthPixels - d(32)
+        val th = FrameLayout(this).apply { background = redondo(CHIP, 14); arredonda(this, 14) }
+        th.addView(ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; Img.carrega(this, f.capa, quadrada = false) }, FrameLayout.LayoutParams(-1, -1))
+        if (f.durMs > 0) th.addView(txt(fmt(f.durMs), 12f, Color.WHITE, true).apply {
+            background = redondo(Color.argb(210, 0, 0, 0), 6); setPadding(d(6), d(2), d(6), d(2))
+        }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, d(8), d(8)) })
+        if (Fila.atual?.id == f.id) th.addView(txt("▶ Tocando", 12f, Color.parseColor("#1A0533"), true).apply {
+            background = redondo(ACC, 6); setPadding(d(8), d(3), d(8), d(3))
+        }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(d(8), d(8), 0, 0) })
+        c.addView(th, lp(-1, w * 9 / 16))
+        val m = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, d(10), 0, 0) }
+        val av = txt(f.channel.trim().take(1).uppercase(), 15f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; val g = GENEROS[Math.floorMod(f.channel.hashCode(), GENEROS.size)]
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor(g.second), Color.parseColor(g.third))).apply { shape = GradientDrawable.OVAL }
+        }
+        m.addView(av, lp(d(36), d(36)))
+        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(12), 0, d(4), 0) }
+        t.addView(txt(f.title, 15f, INK, true, 2))
+        t.addView(txt(listOf(f.channel, f.views, f.ago).filter { it.isNotBlank() }.joinToString(" · "), 12f, SOFT, linhas = 2).apply { setPadding(0, d(3), 0, 0) })
+        m.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        m.addView(txt("⋮", 22f, SOFT).apply { setPadding(d(10), 0, 0, d(4)); toque(this) { menuMusica(f) } })
+        c.addView(m)
+        toque(c, aoTocar)
+        c.setOnLongClickListener { menuMusica(f); true }
+        return c
+    }
+
     private fun botaoVerMais() = txt("Ver mais", 15f, INK, true).apply {
         gravity = Gravity.CENTER; background = redondo(CHIP, 99, 1, Color.parseColor("#3B3670"))
     }
@@ -421,7 +464,9 @@ class MainActivity : Activity() {
         col.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
 
         var seq = 0; var prox: String? = null; var carregando = false; var termo = ""
+        var sugSeq = 0
         val achadas = ArrayList<Yt.Found>()
+        val esconde = { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(et.windowToken, 0) }
 
         fun vazio() {
             corpo.removeAllViews()
@@ -431,12 +476,7 @@ class MainActivity : Activity() {
                 hr.addView(titulo("Suas buscas"), LinearLayout.LayoutParams(0, -2, 1f))
                 hr.addView(txt("limpar", 12f, SOFT).apply { setPadding(d(8), d(20), 0, 0); toque(this) { Store.limpaBuscas(); vazio() } })
                 corpo.addView(hr)
-                h.forEach { b ->
-                    val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(9), 0, d(9)) }
-                    r.addView(txt("🕘", 15f, SOFT)); r.addView(txt(b, 15f, INK).apply { setPadding(d(12), 0, 0, 0) })
-                    toque(r) { et.setText(b); et.setSelection(b.length) }
-                    corpo.addView(r)
-                }
+                h.forEach { b -> corpo.addView(linhaSugestao(b, "🕘", { busca(b) }) { et.setText(b); et.setSelection(b.length) }) }
             }
             corpo.addView(titulo("Navegar por gênero"))
             var row: LinearLayout? = null
@@ -453,19 +493,23 @@ class MainActivity : Activity() {
             val ini = achadas.size
             achadas += novas
             corpo.removeView(verMais)
-            novas.forEachIndexed { k, f -> corpo.addView(linhaMusica(f) { Store.buscou(termo); Fila.toca(achadas.toList(), ini + k, "Busca: $termo"); abrePlayer() }) }
-            if (prox != null) { verMais.text = "Ver mais"; corpo.addView(verMais, lp(-1, d(52)).apply { topMargin = d(14) }) }
+            novas.forEachIndexed { k, f -> corpo.addView(cardYt(f) { Fila.toca(achadas.toList(), ini + k, "Busca: $termo"); abrePlayer() }) }
+            if (prox != null) { verMais.text = "Ver mais"; corpo.addView(verMais, lp(-1, d(52)).apply { topMargin = d(6); bottomMargin = d(10) }) }
         }
-        fun busca(t: String) {
-            val my = ++seq; termo = t; achadas.clear(); prox = null
-            corpo.removeAllViews(); corpo.addView(txt("Procurando “$t”…", 14f, SOFT).apply { setPadding(0, d(16), 0, 0) })
+        busca = fun(t: String) {
+            val q = t.trim(); if (q.isEmpty()) return
+            if (et.text.toString() != q) { ignoraTexto = true; et.setText(q); et.setSelection(q.length); ignoraTexto = false }
+            esconde(); Store.buscou(q)
+            val my = ++seq; sugSeq++; termo = q; achadas.clear(); prox = null
+            corpo.removeAllViews(); corpo.addView(txt("Procurando “$q” no YouTube…", 14f, SOFT).apply { setPadding(0, d(16), 0, 0) })
             carregando = true
             thread {
-                val p = try { Yt.busca(t) } catch (_: Exception) { null }
+                val p = try { Yt.busca(q) } catch (_: Exception) { null }
                 ui.post {
                     if (my != seq) return@post
                     carregando = false; corpo.removeAllViews()
-                    if (p == null || p.list.isEmpty()) { corpo.addView(txt("Não achei. Tenta com o nome do cantor.", 14f, SOFT).apply { setPadding(0, d(16), 0, 0) }); return@post }
+                    if (p == null) { corpo.addView(txt("Sem internet. Tenta de novo.", 14f, SOFT).apply { setPadding(0, d(16), 0, 0) }); return@post }
+                    if (p.list.isEmpty()) { corpo.addView(txt("Nada encontrado pra “$q”.", 14f, SOFT).apply { setPadding(0, d(16), 0, 0) }); return@post }
                     prox = p.next; poe(p.list)
                 }
             }
@@ -477,24 +521,36 @@ class MainActivity : Activity() {
             thread { val p = try { Yt.mais(n) } catch (_: Exception) { null }; ui.post { if (my != seq) return@post; carregando = false; if (p != null) { prox = p.next; poe(p.list) } else verMais.text = "Ver mais" } }
         }
         toque(verMais) { mais() }
-        sv.viewTreeObserver.addOnScrollChangedListener { if (achadas.isNotEmpty() && sv.getChildAt(0).bottom - (sv.height + sv.scrollY) < d(700)) mais() }
+        sv.viewTreeObserver.addOnScrollChangedListener { if (achadas.isNotEmpty() && sv.getChildAt(0).bottom - (sv.height + sv.scrollY) < d(900)) mais() }
+
+        // sugestões enquanto digita (igual à caixa do YouTube); só busca quando aperta Enter ou toca numa sugestão
         var timer: Runnable? = null
+        fun sugere(t: String) {
+            val my = ++sugSeq
+            thread {
+                val l = try { Yt.sugestoes(t) } catch (_: Exception) { emptyList() }
+                ui.post {
+                    if (my != sugSeq || et.text.toString().trim() != t) return@post
+                    seq++; achadas.clear(); prox = null
+                    corpo.removeAllViews()
+                    corpo.addView(linhaSugestao(t, "⌕", { busca(t) }, null))
+                    l.filter { !it.equals(t, true) }.forEach { sg -> corpo.addView(linhaSugestao(sg, "⌕", { busca(sg) }) { et.setText(sg); et.setSelection(sg.length) }) }
+                }
+            }
+        }
         et.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) {
+                if (ignoraTexto) return
                 val t = s.toString().trim()
                 limpa.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE
                 timer?.let { ui.removeCallbacks(it) }
-                if (t.isEmpty()) { seq++; vazio(); return }
-                if (t.length < 2) return
-                timer = Runnable { busca(t) }.also { ui.postDelayed(it, 600) }
+                if (t.isEmpty()) { seq++; sugSeq++; vazio(); return }
+                timer = Runnable { sugere(t) }.also { ui.postDelayed(it, 220) }
             }
         })
-        et.setOnEditorActionListener { _, _, _ ->
-            val t = et.text.toString().trim(); if (t.isNotEmpty()) { timer?.let { ui.removeCallbacks(it) }; Store.buscou(t); busca(t) }
-            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(et.windowToken, 0); true
-        }
+        et.setOnEditorActionListener { _, _, _ -> timer?.let { ui.removeCallbacks(it) }; busca(et.text.toString()); true }
         toque(limpa) { et.setText("") }
         vazio()
         return col

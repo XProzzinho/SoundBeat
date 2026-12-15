@@ -46,6 +46,7 @@ class LoginActivity : Activity() {
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
+        if (Versao.barra(this)) return
         Conta.init(this)
         window.statusBarColor = BG; window.navigationBarColor = Color.parseColor("#0A0A0A")
         val sv = ScrollView(this).apply {
@@ -205,6 +206,13 @@ class LoginActivity : Activity() {
             Modo.CRIAR -> col.addView(link("Já tenho conta: Entrar") { guarda(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
             Modo.CHAVE, Modo.BLOQUEADA -> col.addView(link("Sair e entrar com outra conta") { Conta.sair(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // a tela de login também procura versão nova (para quem ainda não entrou)
+        Updater.check(this, autoDownload = true)
+        Versao.confere(this) { if (!isFinishing) Versao.barra(this) }
     }
 
     /** depois de entrar: vê se a conta já tem chave */

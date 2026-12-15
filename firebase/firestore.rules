@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// Regras do banco do SoundBeat (cole em Firebase > Firestore Database > Regras > Publicar).
+//
+// chaves/{CHAVE}   uma chave de uso. Só quem está em admins/ cria, lista e apaga.
+//                  Uma conta só consegue marcar como usada uma chave livre, para ela mesma.
+// contas/{uid}     a conta liberada (e-mail, chave usada, ativa). Só nasce junto com uma chave livre.
+//                  Para bloquear alguém: mude "ativa" para false.
+// admins/{uid}     quem pode criar chaves (o app de chaves). Crie à mão no console.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function logado() { return request.auth != null; }
+    function admin() {
+      return logado() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    match /admins/{uid} {
+      allow get: if logado() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    match /chaves/{chave} {
+      // quem sabe a chave pode ver se ela está livre (ou se é a dele)
+      allow get: if logado() && (resource == null || resource.data.usada == false
+                    || resource.data.uid == request.auth.uid || admin());
+      allow list, create, delete: if admin();
+      allow update: if admin() || (
+        logado()
+        && resource.data.usada == false
+        && request.resource.data.usada == true
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.usadaEm == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usada', 'uid', 'email', 'usadaEm'])
+        && !exists(/databases/$(database)/documents/contas/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/contas/$(request.auth.uid)).data.chave == chave
+      );
+    }
+
+    match /contas/{uid} {
+      allow get: if logado() && (request.auth.uid == uid || admin());
+      allow list, update, delete: if admin();
+      allow create: if logado()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email', 'chave', 'ativa', 'criadaEm'])
+        && request.resource.data.ativa == true
+        && request.resource.data.email == request.auth.token.email
+        && get(/databases/$(database)/documents/chaves/$(request.resource.data.chave)).data.usada == false
+        && getAfter(/databases/$(database)/documents/chaves/$(request.resource.data.chave)).data.uid == uid;
+    }
+  }
+}

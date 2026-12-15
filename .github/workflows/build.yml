@@ -24,6 +24,20 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
+      # avisa (sem mostrar os valores) se as configurações do Firebase faltam ou estão no formato errado
+      - name: Conferir Firebase
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+        run: |
+          if [ -z "$FIREBASE_API_KEY" ] || [ -z "$FIREBASE_PROJECT_ID" ]; then
+            echo "::warning::Sem FIREBASE_API_KEY ou FIREBASE_PROJECT_ID nos Secrets: o app sai sem login."
+          elif [ "${FIREBASE_API_KEY#AIza}" = "$FIREBASE_API_KEY" ]; then
+            echo "::warning::FIREBASE_API_KEY não é a Chave de API da Web (ela começa com AIza). O login vai dar erro."
+          else
+            echo "Firebase configurado: login ligado."
+          fi
+
       - name: Compilar
         env:
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}

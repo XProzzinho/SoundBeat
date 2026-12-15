@@ -24,6 +24,11 @@ object Conta {
     /** o login só vale quando o app foi gerado com as configurações do Firebase */
     val ligado: Boolean get() = API_KEY.isNotBlank() && PROJETO.isNotBlank()
 
+    /** a "Chave de API da Web" do Firebase sempre começa com AIza (o ID do app, 1:123:android:..., não serve) */
+    private val chaveCerta: Boolean get() = API_KEY.startsWith("AIza")
+    private const val CHAVE_ERRADA = "O app foi gerado com a chave do Firebase errada. No GitHub, o Secret FIREBASE_API_KEY " +
+        "precisa ser a Chave de API da Web (começa com AIza). Depois é só gerar o app de novo."
+
     enum class Estado { LIBERADA, SEM_CHAVE, BLOQUEADA, SEM_INTERNET }
 
     private lateinit var ctx: Context
@@ -48,12 +53,14 @@ object Conta {
         auth("accounts:signUp", email, senha)
 
     fun esqueciSenha(email: String): String? {
+        if (!chaveCerta) return CHAVE_ERRADA
         val (cod, j) = post("https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=$API_KEY",
             JSONObject().put("requestType", "PASSWORD_RESET").put("email", email.trim()))
         return if (cod == 200) null else erroAuth(j)
     }
 
     private fun auth(acao: String, email: String, senha: String): String? {
+        if (!chaveCerta) return CHAVE_ERRADA
         val (cod, j) = post("https://identitytoolkit.googleapis.com/v1/$acao?key=$API_KEY",
             JSONObject().put("email", email.trim()).put("password", senha).put("returnSecureToken", true))
         if (cod != 200) return erroAuth(j)
@@ -71,6 +78,10 @@ object Conta {
         val m = j.optJSONObject("error")?.optString("message").orEmpty()
         return when {
             m == "SEM_INTERNET" -> "Sem internet. Confere a conexão e tenta de novo."
+            m.contains("API key not valid", true) || m.contains("API_KEY_INVALID") -> CHAVE_ERRADA
+            m.contains("API key expired", true) || m.contains("blocked", true) ->
+                "A chave do Firebase no app foi bloqueada ou tem restrição. Confere a Chave de API da Web no Google Cloud."
+            m.startsWith("CONFIGURATION_NOT_FOUND") -> "O login por e-mail ainda não foi ligado no Firebase (Authentication)."
             m.startsWith("EMAIL_EXISTS") -> "Já existe uma conta com esse e-mail. Toca em Entrar."
             m.startsWith("INVALID_EMAIL") -> "Esse e-mail não parece certo."
             m.startsWith("WEAK_PASSWORD") -> "A senha precisa ter pelo menos 6 letras ou números."

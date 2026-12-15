@@ -72,6 +72,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
+        // sem conta liberada (login + chave de uso), vai pra tela de entrar
+        Conta.init(this)
+        if (!Conta.liberado()) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
+        montou = true
         Store.init(this); Fila.init(this)
         window.statusBarColor = BG; window.navigationBarColor = Color.parseColor("#0A0A0A")
         root = FrameLayout(this).apply { setBackgroundColor(BG) }
@@ -87,14 +91,31 @@ class MainActivity : Activity() {
         ui.post(relogio)
     }
 
+    private var montou = false
+
     override fun onResume() {
         super.onResume()
+        checaConta()
         Updater.listener = { avisoAtualizacao() }
         Updater.check(this, autoDownload = true)
         atualizaTudo()
     }
     override fun onPause() { super.onPause(); Updater.listener = null }
-    override fun onDestroy() { Fila.ouvintes -= ouvinte; ui.removeCallbacks(relogio); super.onDestroy() }
+    override fun onDestroy() { if (montou) { Fila.ouvintes -= ouvinte; ui.removeCallbacks(relogio) }; super.onDestroy() }
+
+    /** de vez em quando confere se a conta continua ativa (sem internet, deixa usar) */
+    private fun checaConta() {
+        if (!Conta.precisaChecar()) return
+        thread {
+            val e = Conta.verifica()
+            if (e == Conta.Estado.SEM_CHAVE || e == Conta.Estado.BLOQUEADA) ui.post { vaiProLogin(e == Conta.Estado.BLOQUEADA) }
+        }
+    }
+    private fun vaiProLogin(bloqueada: Boolean = false) {
+        if (isFinishing) return
+        if (Fila.tocando) Fila.alterna()   // para a música
+        startActivity(Intent(this, LoginActivity::class.java).putExtra("bloqueada", bloqueada)); finish()
+    }
 
     override fun onKeyDown(code: Int, e: android.view.KeyEvent?): Boolean {
         if (Fila.naTv && Tv.ligado && (code == android.view.KeyEvent.KEYCODE_VOLUME_UP || code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) {
@@ -222,6 +243,11 @@ class MainActivity : Activity() {
         }
         cartao(if (Fila.naTv) "Tocando no BeatTV" else "Tocar no BeatTV", if (Fila.naTv) textoTv().removePrefix("BeatTV: ") else "Manda as músicas pras TVs (precisa do BeatPlay)",
             if (Fila.naTv) "Trocar" else "Ligar") { escolheOnde() }
+        if (Conta.ligado) cartao("Sua conta", Conta.email.ifBlank { "Conectada" }, "Sair") {
+            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Sair da conta?")
+                .setMessage("Para voltar, é só entrar com o mesmo e-mail e senha. A chave continua na sua conta.")
+                .setPositiveButton("Sair") { _, _ -> Conta.sair(); vaiProLogin() }.setNegativeButton("Cancelar", null).show()
+        }
         cartao("Seu nome", Store.nome.ifBlank { "Não colocado" }, "Mudar") { perguntaNome() }
         cartao("Playlists", "${Store.playlists().size} criadas · ${Store.curtidas().size} curtidas", "Criar") { criaPlaylist(null) }
         val v = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "" }

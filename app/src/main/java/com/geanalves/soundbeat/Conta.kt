@@ -1,0 +1,196 @@
+package com.geanalves.soundbeat
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * Conta do SoundBeat: e-mail e senha (Firebase Authentication) + chave de uso (Firestore).
+ * Tudo pela internet direto nas APIs do Firebase, sem biblioteca extra.
+ *
+ * Cada conta só entra depois de usar uma chave. A chave fica em `chaves/{CHAVE}` e
+ * a conta liberada fica em `contas/{uid}`. Veja docs/CHAVES.md.
+ *
+ * Se o build não tiver as configurações do Firebase, o login fica desligado e o app abre direto.
+ */
+object Conta {
+    private val API_KEY = BuildConfig.FIREBASE_API_KEY
+    private val PROJETO = BuildConfig.FIREBASE_PROJECT_ID
+    private val DOCS get() = "projects/$PROJETO/databases/(default)/documents"
+
+    /** o login só vale quando o app foi gerado com as configurações do Firebase */
+    val ligado: Boolean get() = API_KEY.isNotBlank() && PROJETO.isNotBlank()
+
+    enum class Estado { LIBERADA, SEM_CHAVE, BLOQUEADA, SEM_INTERNET }
+
+    private lateinit var ctx: Context
+    fun init(c: Context) { ctx = c.applicationContext }
+    private fun p() = ctx.getSharedPreferences("soundbeat_conta", Context.MODE_PRIVATE)
+
+    val email: String get() = p().getString("email", "") ?: ""
+    val uid: String get() = p().getString("uid", "") ?: ""
+    val logado: Boolean get() = !p().getString("refresh", "").isNullOrBlank()
+
+    /** pode abrir o app? (sem internet, vale o que foi checado da última vez) */
+    fun liberado(): Boolean = !ligado || (logado && p().getBoolean("liberada", false))
+
+    fun sair() = p().edit().clear().apply()
+
+    // ================================================================ e-mail e senha
+    /** devolve null se deu certo, ou a mensagem de erro */
+    fun entrar(email: String, senha: String): String? =
+        auth("accounts:signInWithPassword", email, senha)
+
+    fun criar(email: String, senha: String): String? =
+        auth("accounts:signUp", email, senha)
+
+    fun esqueciSenha(email: String): String? {
+        val (cod, j) = post("https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=$API_KEY",
+            JSONObject().put("requestType", "PASSWORD_RESET").put("email", email.trim()))
+        return if (cod == 200) null else erroAuth(j)
+    }
+
+    private fun auth(acao: String, email: String, senha: String): String? {
+        val (cod, j) = post("https://identitytoolkit.googleapis.com/v1/$acao?key=$API_KEY",
+            JSONObject().put("email", email.trim()).put("password", senha).put("returnSecureToken", true))
+        if (cod != 200) return erroAuth(j)
+        p().edit().clear()
+            .putString("email", j.optString("email", email.trim()))
+            .putString("uid", j.optString("localId"))
+            .putString("token", j.optString("idToken"))
+            .putString("refresh", j.optString("refreshToken"))
+            .putLong("expira", System.currentTimeMillis() + (j.optString("expiresIn", "3600").toLongOrNull() ?: 3600) * 1000 - 60_000)
+            .apply()
+        return null
+    }
+
+    private fun erroAuth(j: JSONObject): String {
+        val m = j.optJSONObject("error")?.optString("message").orEmpty()
+        return when {
+            m == "SEM_INTERNET" -> "Sem internet. Confere a conexão e tenta de novo."
+            m.startsWith("EMAIL_EXISTS") -> "Já existe uma conta com esse e-mail. Toca em Entrar."
+            m.startsWith("INVALID_EMAIL") -> "Esse e-mail não parece certo."
+            m.startsWith("WEAK_PASSWORD") -> "A senha precisa ter pelo menos 6 letras ou números."
+            m.startsWith("INVALID_LOGIN_CREDENTIALS") || m.startsWith("INVALID_PASSWORD") || m.startsWith("EMAIL_NOT_FOUND") ->
+                "E-mail ou senha errados."
+            m.startsWith("USER_DISABLED") -> "Essa conta foi desativada."
+            m.startsWith("TOO_MANY_ATTEMPTS") -> "Muitas tentativas. Espera um pouco e tenta de novo."
+            m.startsWith("MISSING_PASSWORD") -> "Coloca a senha."
+            m.startsWith("MISSING_EMAIL") -> "Coloca o e-mail."
+            m.startsWith("OPERATION_NOT_ALLOWED") -> "O login por e-mail ainda não foi ligado no Firebase."
+            else -> "Não deu certo agora ($m). Tenta de novo."
+        }
+    }
+
+    /** token válido para falar com o banco (renova sozinho) */
+    private fun token(): String? {
+        val t = p().getString("token", "") ?: ""
+        if (t.isNotBlank() && System.currentTimeMillis() < p().getLong("expira", 0)) return t
+        val r = p().getString("refresh", "") ?: ""
+        if (r.isBlank()) return null
+        val (cod, j) = postForm("https://securetoken.googleapis.com/v1/token?key=$API_KEY",
+            "grant_type=refresh_token&refresh_token=" + URLEncoder.encode(r, "UTF-8"))
+        if (cod != 200) return null
+        p().edit()
+            .putString("token", j.optString("id_token"))
+            .putString("refresh", j.optString("refresh_token", r))
+            .putLong("expira", System.currentTimeMillis() + (j.optString("expires_in", "3600").toLongOrNull() ?: 3600) * 1000 - 60_000)
+            .apply()
+        return j.optString("id_token")
+    }
+
+    // ================================================================ chave de uso
+    /** olha no banco se a conta já usou uma chave e se continua ativa */
+    fun verifica(): Estado {
+        if (!ligado) return Estado.LIBERADA
+        val t = token() ?: return if (temInternet()) { sair(); Estado.SEM_CHAVE } else Estado.SEM_INTERNET
+        val (cod, j) = get("https://firestore.googleapis.com/v1/$DOCS/contas/$uid", t)
+        val estado = when (cod) {
+            200 -> if (campoBool(j, "ativa") != false) Estado.LIBERADA else Estado.BLOQUEADA
+            404 -> Estado.SEM_CHAVE
+            -1 -> return Estado.SEM_INTERNET
+            else -> return if (p().getBoolean("liberada", false)) Estado.LIBERADA else Estado.SEM_INTERNET
+        }
+        p().edit().putBoolean("liberada", estado == Estado.LIBERADA).putLong("checou", System.currentTimeMillis()).apply()
+        return estado
+    }
+
+    /** checa de novo no máximo a cada 6 horas */
+    fun precisaChecar() = ligado && logado && System.currentTimeMillis() - p().getLong("checou", 0) > 6 * 3600_000L
+
+    /** "sb-ab12 cd34" -> "SB-AB12CD34" */
+    fun normaliza(chave: String) = chave.trim().uppercase().replace(Regex("\\s+"), "")
+
+    /** usa a chave nesta conta. Devolve null se deu certo, ou a mensagem de erro */
+    fun usarChave(digitada: String): String? {
+        val chave = normaliza(digitada)
+        if (!Regex("[A-Z0-9-]{4,40}").matches(chave)) return "Essa chave não parece certa. Confere as letras e números."
+        val t = token() ?: return if (temInternet()) "Sua sessão acabou. Entra de novo." else "Sem internet. Confere a conexão e tenta de novo."
+
+        // 1) a chave existe e está livre?
+        val (cod, j) = get("https://firestore.googleapis.com/v1/$DOCS/chaves/$chave", t)
+        when {
+            cod == -1 -> return "Sem internet. Confere a conexão e tenta de novo."
+            cod == 404 -> return "Essa chave não existe. Confere as letras e números."
+            cod == 403 -> return "Essa chave já foi usada por outra conta."
+            cod != 200 -> return "Não deu para conferir a chave agora. Tenta de novo."
+            campoBool(j, "usada") == true -> return "Essa chave já foi usada por outra conta."
+        }
+
+        // 2) marca a chave como usada e libera a conta, as duas coisas juntas
+        fun s(v: String) = JSONObject().put("stringValue", v)
+        fun b(v: Boolean) = JSONObject().put("booleanValue", v)
+        val agora = JSONArray().put(JSONObject().put("fieldPath", "usadaEm").put("setToServerValue", "REQUEST_TIME"))
+        val escritas = JSONArray()
+            .put(JSONObject()
+                .put("update", JSONObject().put("name", "$DOCS/chaves/$chave")
+                    .put("fields", JSONObject().put("usada", b(true)).put("uid", s(uid)).put("email", s(email))))
+                .put("updateMask", JSONObject().put("fieldPaths", JSONArray().put("usada").put("uid").put("email")))
+                .put("updateTransforms", agora)
+                .put("currentDocument", JSONObject().put("exists", true)))
+            .put(JSONObject()
+                .put("update", JSONObject().put("name", "$DOCS/contas/$uid")
+                    .put("fields", JSONObject().put("email", s(email)).put("chave", s(chave)).put("ativa", b(true))))
+                .put("updateTransforms", JSONArray().put(JSONObject().put("fieldPath", "criadaEm").put("setToServerValue", "REQUEST_TIME")))
+                .put("currentDocument", JSONObject().put("exists", false)))
+        val (c2, _) = post("https://firestore.googleapis.com/v1/$DOCS:commit", JSONObject().put("writes", escritas), t)
+        return when (c2) {
+            200 -> { p().edit().putBoolean("liberada", true).putLong("checou", System.currentTimeMillis()).apply(); null }
+            -1 -> "Sem internet. Confere a conexão e tenta de novo."
+            403, 409, 400 -> "Essa chave não pôde ser usada (talvez outra pessoa usou agora). Pede outra chave."
+            else -> "Não deu para usar a chave agora. Tenta de novo."
+        }
+    }
+
+    private fun campoBool(doc: JSONObject, campo: String): Boolean? =
+        doc.optJSONObject("fields")?.optJSONObject(campo)?.let { if (it.has("booleanValue")) it.optBoolean("booleanValue") else null }
+
+    // ================================================================ internet
+    private fun temInternet(): Boolean = try {
+        (URL("https://www.google.com/generate_204").openConnection() as HttpURLConnection).run {
+            connectTimeout = 5000; readTimeout = 5000; val c = responseCode; disconnect(); c in 200..399
+        }
+    } catch (_: Exception) { false }
+
+    private fun get(url: String, token: String) = req("GET", url, null, "application/json", token)
+    private fun post(url: String, body: JSONObject, token: String? = null) = req("POST", url, body.toString(), "application/json", token)
+    private fun postForm(url: String, body: String) = req("POST", url, body, "application/x-www-form-urlencoded", null)
+
+    /** devolve (código HTTP, resposta). Código -1 = sem internet */
+    private fun req(metodo: String, url: String, body: String?, tipo: String, token: String?): Pair<Int, JSONObject> = try {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.requestMethod = metodo; c.connectTimeout = 12000; c.readTimeout = 15000
+        c.setRequestProperty("Content-Type", tipo)
+        if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
+        if (body != null) { c.doOutput = true; c.outputStream.use { it.write(body.toByteArray()) } }
+        val cod = c.responseCode
+        val txt = (if (cod in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        c.disconnect()
+        cod to (try { JSONObject(txt.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() })
+    } catch (_: Exception) {
+        -1 to JSONObject().put("error", JSONObject().put("message", "SEM_INTERNET"))
+    }
+}

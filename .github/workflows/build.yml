@@ -3,6 +3,7 @@ name: Gerar APK
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -24,6 +25,9 @@ jobs:
           gradle-version: "8.14.3"
 
       - name: Compilar
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
         run: |
           set -o pipefail
           gradle :app:assembleRelease --no-daemon -PversionCode=${{ github.run_number }} 2>&1 | tee build.log || {
@@ -39,7 +43,9 @@ jobs:
           name: SoundBeat
           path: SoundBeat.apk
 
+      # só publica para todo mundo quando entra no main (PR só gera o APK para testar)
       - name: Publicar download
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.${{ github.run_number }}

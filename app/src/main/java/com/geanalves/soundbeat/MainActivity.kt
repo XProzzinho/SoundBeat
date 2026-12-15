@@ -72,6 +72,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
+        // versão velha demais: só mostra "Aplicativo desatualizado"
+        if (Versao.barra(this)) return
         // sem conta liberada (login + chave de uso), vai pra tela de entrar
         Conta.init(this)
         if (!Conta.liberado()) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
@@ -95,6 +97,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Versao.confere(this) {
+            if (isFinishing) return@confere
+            if (Fila.tocando) Fila.alterna()   // para a música
+            Versao.barra(this)
+        }
         checaConta()
         Updater.listener = { avisoAtualizacao() }
         Updater.check(this, autoDownload = true)

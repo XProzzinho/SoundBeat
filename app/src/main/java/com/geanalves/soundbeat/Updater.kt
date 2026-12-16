@@ -36,6 +36,11 @@ object Updater {
     @Volatile var message = ""; private set
     var listener: (() -> Unit)? = null
 
+    /** esperando a pessoa liberar "instalar apps desta fonte" para instalar logo depois */
+    @Volatile var aguardandoPermissao = false; private set
+    /** tela de confirmação do instalador do Android, para a tela aberta mostrar */
+    @Volatile var confirmacao: Intent? = null
+
     private val main = Handler(Looper.getMainLooper())
     private var lastCheck = 0L
     private fun changed() = main.post { listener?.invoke() }
@@ -61,7 +66,8 @@ object Updater {
                 c.setRequestProperty("User-Agent", "SoundBeat-updater")
                 val j = JSONObject(c.inputStream.bufferedReader().readText())
                 val tag = j.optString("tag_name")
-                val ver = tag.filter { it.isDigit() }.toIntOrNull() ?: return@thread
+                // "v1.45" -> 45 (o número depois do ponto é o versionCode)
+                val ver = tag.substringAfterLast('.').filter { it.isDigit() }.toIntOrNull() ?: return@thread
                 val assets = j.optJSONArray("assets") ?: return@thread
                 var url: String? = null
                 for (i in 0 until assets.length()) {
@@ -70,12 +76,20 @@ object Updater {
                 }
                 if (url == null) return@thread
                 if (ver > currentVersion(app)) {
+                    val jaTinha = release?.version == ver && stage == Stage.READY
                     release = Release(ver, j.optString("name", tag), url, j.optString("body"))
-                    if (stage != Stage.READY) stage = Stage.AVAILABLE
+                    if (!jaTinha) {
+                        // já baixou essa mesma versão antes? usa o arquivo e não baixa de novo
+                        if (baixada(app) == ver && apkFile(app).exists()) { stage = Stage.READY; percent = 100 }
+                        else if (stage != Stage.READY) stage = Stage.AVAILABLE
+                    }
                     changed()
-                    if (autoDownload) download(app)
-                } else if (force) {
-                    message = "Você já está na versão mais nova"
+                    if (autoDownload && stage == Stage.AVAILABLE) download(app)
+                } else {
+                    // já está atualizado: apaga o APK velho que ficou guardado
+                    apkFile(app).delete(); verFile(app).delete()
+                    if (stage != Stage.DOWNLOADING && stage != Stage.INSTALLING) { stage = Stage.IDLE; release = null }
+                    if (force) message = "Você já está na versão mais nova"
                     changed()
                 }
             } catch (e: Exception) {
@@ -85,6 +99,8 @@ object Updater {
     }
 
     private fun apkFile(ctx: Context) = File(ctx.cacheDir, "update.apk")
+    private fun verFile(ctx: Context) = File(ctx.cacheDir, "update.ver")
+    private fun baixada(ctx: Context) = try { verFile(ctx).readText().trim().toInt() } catch (_: Exception) { 0 }
 
     /** baixa o APK novo */
     fun download(ctx: Context, thenInstall: Boolean = false) {
@@ -124,8 +140,10 @@ object Updater {
                         }
                     }
                 }
+                if (total > 0 && tmp.length() != total) throw java.io.IOException("download incompleto")
                 apkFile(app).delete()
                 tmp.renameTo(apkFile(app))
+                verFile(app).writeText(r.version.toString())
                 stage = Stage.READY; percent = 100; changed()
                 if (thenInstall) main.post { install(app) }
             } catch (e: Exception) {
@@ -149,6 +167,23 @@ object Updater {
             try { ctx.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
         }
     }
+
+    /** instala; se o Android ainda não deixou, abre a tela de permitir e instala quando a pessoa voltar */
+    fun installOrAsk(ctx: Context) {
+        if (needsPermission(ctx)) { aguardandoPermissao = true; openPermissionScreen(ctx) }
+        else { aguardandoPermissao = false; install(ctx) }
+    }
+
+    /** chamar no onResume: se a pessoa acabou de permitir, já instala */
+    fun continuaDepoisDaPermissao(ctx: Context) {
+        if (!aguardandoPermissao || needsPermission(ctx)) return
+        aguardandoPermissao = false
+        if (stage == Stage.READY) install(ctx)
+        else if (stage == Stage.AVAILABLE || stage == Stage.ERROR) download(ctx, thenInstall = true)
+    }
+
+    /** a tela aberta chama isto para mostrar a confirmação do instalador */
+    fun pegaConfirmacao(): Intent? { val i = confirmacao; confirmacao = null; return i }
 
     /** instala por cima; nas próximas vezes o Android pode nem perguntar */
     fun install(ctx: Context) {
@@ -198,7 +233,12 @@ object Updater {
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if (confirm != null) {
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    try { context.startActivity(confirm) } catch (_: Exception) {}
+                    if (listener != null) {
+                        // uma tela do app está aberta: ela abre o instalador (o Android deixa)
+                        confirmacao = confirm; changed()
+                    } else {
+                        try { context.startActivity(confirm) } catch (_: Exception) { confirmacao = confirm }
+                    }
                 }
             }
             onInstallResult(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))

@@ -24,6 +24,7 @@ class DesatualizadoActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var botao: TextView
+    private lateinit var barra: android.widget.ProgressBar
 
     private fun d(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -50,8 +51,16 @@ class DesatualizadoActivity : Activity() {
             isClickable = true; setOnClickListener { atualiza() }
         }
         col.addView(botao, lp(-1, -2, 12))
+        barra = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; visibility = View.GONE
+            progressTintList = android.content.res.ColorStateList.valueOf(ACC)
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(ACC)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#3A3A3A"))
+        }
+        col.addView(barra, lp(-1, d(8), 10))
         status = txt("", 13f, ACC).apply { visibility = View.GONE }
         col.addView(status, lp(-1, -2, 12))
+        col.addView(txt("O Android sempre pede para você tocar em Instalar. Na primeira vez, ele também pede para permitir instalar apps do SoundBeat.", 12f, SOFT), lp(-1, -2, 12))
         col.addView(txt("Baixar pelo navegador", 14f, ACC, true).apply {
             setPadding(d(8), d(10), d(8), d(10)); isClickable = true
             setOnClickListener {
@@ -64,6 +73,7 @@ class DesatualizadoActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Updater.listener = { mostra() }
+        Updater.continuaDepoisDaPermissao(this)
         // se já atualizou (ou o bloqueio foi tirado), volta pro app
         if (!Versao.velha(this)) { abreApp(); return }
         Updater.check(this, force = true, autoDownload = true)
@@ -74,9 +84,19 @@ class DesatualizadoActivity : Activity() {
 
     private fun mostra() {
         if (!Versao.velha(this)) { abreApp(); return }
+        Updater.pegaConfirmacao()?.let { try { startActivity(it) } catch (_: Exception) {} }
+        when (Updater.stage) {
+            Updater.Stage.DOWNLOADING -> {
+                barra.visibility = View.VISIBLE
+                if (Updater.percent > 0) { barra.isIndeterminate = false; barra.progress = Updater.percent } else barra.isIndeterminate = true
+            }
+            Updater.Stage.AVAILABLE -> { barra.visibility = View.VISIBLE; barra.isIndeterminate = true }
+            Updater.Stage.READY -> { barra.visibility = View.VISIBLE; barra.isIndeterminate = false; barra.progress = 100 }
+            else -> barra.visibility = View.GONE
+        }
         val (t, b) = when (Updater.stage) {
             Updater.Stage.DOWNLOADING -> "Baixando a nova versão… ${Updater.percent}%" to "Baixando…"
-            Updater.Stage.READY -> "A nova versão está pronta." to "Instalar agora"
+            Updater.Stage.READY -> Updater.message.ifBlank { "A nova versão está pronta." } to (if (Updater.needsPermission(this)) "Permitir e instalar" else "Instalar agora")
             Updater.Stage.INSTALLING -> "Instalando…" to "Instalando…"
             Updater.Stage.ERROR -> Updater.message.ifBlank { "Não deu certo. Tente de novo." } to "Tentar de novo"
             else -> "" to "Atualizar agora"
@@ -88,7 +108,7 @@ class DesatualizadoActivity : Activity() {
     private fun atualiza() {
         when (Updater.stage) {
             Updater.Stage.DOWNLOADING, Updater.Stage.INSTALLING -> return
-            Updater.Stage.READY -> if (Updater.needsPermission(this)) Updater.openPermissionScreen(this) else Updater.install(this)
+            Updater.Stage.READY -> { Updater.clearMessage(); Updater.installOrAsk(this) }
             else -> {
                 if (Updater.release == null) {
                     status.text = "Procurando a nova versão…"; status.visibility = View.VISIBLE

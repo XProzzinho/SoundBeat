@@ -34,9 +34,18 @@ object Store {
     fun limpaBuscas() = p().edit().remove("buscas").apply()
 
     /** artistas que a pessoa mais ouve (pra montar o "Feitas pra você") */
-    fun artistasFavoritos(): List<String> =
+    fun artistasFavoritos(): List<String> = (seguindo() +
         (curtidas() + recentes()).map { it.artista }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
-            .entries.sortedByDescending { it.value }.map { it.key }.take(5)
+            .entries.sortedByDescending { it.value }.map { it.key }).distinctBy { it.lowercase() }.take(6)
+
+    // ---- artistas que você segue (botão "Seguir" do player)
+    fun seguindo(): List<String> = try { val a = JSONArray(p().getString("seguindo", "[]")); List(a.length()) { a.getString(it) } } catch (_: Exception) { emptyList() }
+    fun segue(a: String) = seguindo().any { it.equals(a, true) }
+    fun alternaSeguir(a: String): Boolean {
+        val l = seguindo().toMutableList(); val tem = l.removeAll { it.equals(a, true) }
+        if (!tem) l.add(0, a)
+        p().edit().putString("seguindo", JSONArray(l.take(30)).toString()).apply(); return !tem
+    }
 
     // ---- playlists criadas por você
     fun playlists(): List<String> = try { val a = JSONArray(p().getString("playlists", "[]")); List(a.length()) { a.getString(it) } } catch (_: Exception) { emptyList() }

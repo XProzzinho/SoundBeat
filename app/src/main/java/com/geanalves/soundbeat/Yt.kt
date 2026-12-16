@@ -114,8 +114,9 @@ object Yt {
 
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
-    fun busca(query: String): Page {
-        val c = URL("https://www.youtube.com/results?hl=pt-BR&gl=BR&search_query=" + URLEncoder.encode(query, "UTF-8"))
+    fun busca(query: String, sp: String? = null): Page {
+        val filtro = if (sp != null) "&sp=$sp" else ""
+        val c = URL("https://www.youtube.com/results?hl=pt-BR&gl=BR$filtro&search_query=" + URLEncoder.encode(query, "UTF-8"))
             .openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 10000
         c.setRequestProperty("User-Agent", UA)
@@ -127,6 +128,53 @@ object Yt {
         val root = try { JSONObject(html.substring(b, end)) } catch (_: Exception) { return Page(parse(html), null) }
         val out = mutableListOf<Found>(); walk(root, out)
         return Page(out.distinctBy { it.id }, token(root))
+    }
+
+    // ---------------------------------------------------------------- as mais tocadas do Brasil no ano
+    /** filtro da busca: vídeos deste ano, do mais visto para o menos visto */
+    private const val SP_ANO_MAIS_VISTOS = "CAMSBAgFEAE%3D"
+    /** vídeos de qualquer data, do mais visto para o menos visto (se o ano ainda tiver pouca coisa) */
+    private const val SP_MAIS_VISTOS = "CAMSAhAB"
+    private val ESTILOS = listOf("sertanejo", "funk", "pagode", "piseiro", "forró", "trap brasileiro", "gospel", "arrocha")
+    @Volatile private var maisTocadasCache: List<Found>? = null
+    @Volatile private var maisTocadasHora = 0L
+
+    /** "1,2 mi de visualizações" -> 1.200.000; "12.345 visualizações" -> 12345; não deu para ler -> 0 */
+    fun visualizacoes(t: String): Long {
+        val s = t.lowercase()
+        val m = Regex("""([\d.,]+)\s*(mil|mi|bi|k|m|b)?\b""").find(s) ?: return 0
+        val num = m.groupValues[1]
+        val mult = when (m.groupValues[2]) { "mil", "k" -> 1_000.0; "mi", "m" -> 1_000_000.0; "bi", "b" -> 1_000_000_000.0; else -> 1.0 }
+        val v = if (mult == 1.0) num.filter { it.isDigit() }.toDoubleOrNull()
+                else num.replace(".", "").replace(',', '.').toDoubleOrNull()
+        return ((v ?: 0.0) * mult).toLong()
+    }
+
+    /**
+     * As músicas brasileiras mais vistas no YouTube neste ano: busca os clipes de cada estilo
+     * em ordem de visualizações (filtro "este ano") e junta tudo do mais visto para o menos visto.
+     * Sem internet ou se o YouTube mudar, devolve lista vazia (quem chama esconde a seção).
+     */
+    fun maisTocadasBrasil(): List<Found> {
+        maisTocadasCache?.let { if (System.currentTimeMillis() - maisTocadasHora < 60 * 60_000) return it }
+        val todas = java.util.concurrent.ConcurrentLinkedQueue<Found>()
+        val threads = ESTILOS.map { e ->
+            Thread {
+                try { todas += busca("$e clipe oficial", SP_ANO_MAIS_VISTOS).list } catch (_: Exception) {}
+            }.apply { isDaemon = true; start() }
+        }
+        threads.forEach { it.join(15_000) }
+        var lista = todas.filter { visualizacoes(it.views) > 0 && it.durMs in 60_000..8 * 60_000 }
+        if (lista.size < 15) {
+            // começo do ano: ainda tem pouca coisa, completa com os mais vistos de sempre com o ano no nome
+            try { lista = lista + busca("músicas brasileiras ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)}", SP_MAIS_VISTOS).list
+                .filter { visualizacoes(it.views) > 0 && it.durMs in 60_000..8 * 60_000 } } catch (_: Exception) {}
+        }
+        // se o YouTube parar de mostrar o número de visualizações, usa a ordem que ele mesmo deu (já é por visualizações)
+        val r = if (lista.isNotEmpty()) lista.distinctBy { it.id }.sortedByDescending { visualizacoes(it.views) }.take(50)
+                else todas.filter { it.durMs in 60_000..8 * 60_000 }.distinctBy { it.id }.take(50)
+        if (r.isNotEmpty()) { maisTocadasCache = r; maisTocadasHora = System.currentTimeMillis() }
+        return r
     }
 
     /** sugestões enquanto digita (as mesmas da caixa de busca do YouTube) */

@@ -33,7 +33,7 @@ class LoginActivity : Activity() {
     private val AZUL = Color.parseColor("#2563EB")
     private val ERRO = Color.parseColor("#FB7185")
 
-    private enum class Modo { ENTRAR, CRIAR, CHAVE, BLOQUEADA }
+    private enum class Modo { ENTRAR, CRIAR, CHAVE, BLOQUEADA, VENCIDA }
     private var modo = Modo.ENTRAR
     private var ocupado = false
     private val ui = Handler(Looper.getMainLooper())
@@ -59,6 +59,7 @@ class LoginActivity : Activity() {
         modo = when {
             !Conta.logado -> Modo.ENTRAR
             intent.getBooleanExtra("bloqueada", false) -> Modo.BLOQUEADA
+            Conta.vencida() -> Modo.VENCIDA
             else -> Modo.CHAVE
         }
         monta()
@@ -115,6 +116,8 @@ class LoginActivity : Activity() {
             Modo.CRIAR -> "Criar conta" to "Você precisa de uma chave de uso para criar a conta"
             Modo.CHAVE -> "Chave de uso" to "Sua conta ${Conta.email} ainda não tem uma chave. Coloca a chave que você recebeu."
             Modo.BLOQUEADA -> "Conta bloqueada" to "A conta ${Conta.email} foi desativada. Fala com quem te deu a chave."
+            Modo.VENCIDA -> "Seu acesso venceu" to
+                "O acesso da conta ${Conta.email} venceu em ${Conta.data(Conta.vence)}. Coloca uma chave nova para continuar ouvindo."
         }
         col.addView(txt(titulo, 26f, INK, true).apply { gravity = Gravity.CENTER }, lp(-1, -2, 4))
         col.addView(txt(sub, 14f, SOFT).apply { gravity = Gravity.CENTER }, lp(-1, -2, 24))
@@ -139,7 +142,7 @@ class LoginActivity : Activity() {
                 senha2 = campo("Repita a senha", tipoSenha); col.addView(senha2, lp(-1, -2, 12))
                 chave = novaChave(EditorInfo.IME_ACTION_DONE); col.addView(chave, lp(-1, -2, 4))
             }
-            Modo.CHAVE -> { chave = novaChave(EditorInfo.IME_ACTION_DONE); col.addView(chave, lp(-1, -2, 4)) }
+            Modo.CHAVE, Modo.VENCIDA -> { chave = novaChave(EditorInfo.IME_ACTION_DONE); col.addView(chave, lp(-1, -2, 4)) }
             Modo.BLOQUEADA -> {}
         }
 
@@ -184,12 +187,19 @@ class LoginActivity : Activity() {
                 if (Conta.normaliza(c).length < 4) { erro("Coloca a chave de uso que você recebeu."); return }
                 trabalha({ Conta.usarChave(c) ?: "" }) { r -> if (r.isNotEmpty()) erro(r) else abreApp() }
             }
+            Modo.VENCIDA -> fun() {
+                guarda()
+                val c = chave!!.text.toString()
+                if (Conta.normaliza(c).length < 4) { erro("Coloca a chave nova que você recebeu."); return }
+                trabalha({ Conta.usarChave(c, renovar = true) ?: "" }) { r -> if (r.isNotEmpty()) erro(r) else { chaveDigitada = ""; abreApp() } }
+            }
             Modo.BLOQUEADA -> fun() { confereConta() }
         }
         (chave ?: senha)?.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_DONE && !ocupado) { acaoPrincipal(); true } else false }
 
         col.addView(botao(when (modo) {
             Modo.ENTRAR -> "Entrar"; Modo.CRIAR -> "Criar conta"; Modo.CHAVE -> "Usar chave"; Modo.BLOQUEADA -> "Tentar de novo"
+            Modo.VENCIDA -> "Renovar com a chave"
         }, acaoPrincipal), lp(-1, -2, 14))
 
         when (modo) {
@@ -205,6 +215,11 @@ class LoginActivity : Activity() {
             }
             Modo.CRIAR -> col.addView(link("Já tenho conta: Entrar") { guarda(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
             Modo.CHAVE, Modo.BLOQUEADA -> col.addView(link("Sair e entrar com outra conta") { Conta.sair(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
+            Modo.VENCIDA -> {
+                // quem renovou pelo app de chaves só precisa conferir de novo
+                col.addView(link("Já renovaram meu acesso: conferir") { confereConta() }, lp(-1, -2))
+                col.addView(link("Sair e entrar com outra conta") { Conta.sair(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
+            }
         }
     }
 
@@ -222,6 +237,10 @@ class LoginActivity : Activity() {
                 Conta.Estado.LIBERADA -> abreApp()
                 Conta.Estado.SEM_CHAVE -> { modo = if (Conta.logado) Modo.CHAVE else Modo.ENTRAR; monta() }
                 Conta.Estado.BLOQUEADA -> { modo = Modo.BLOQUEADA; monta() }
+                Conta.Estado.VENCIDA -> {
+                    if (modo == Modo.VENCIDA) { monta(); erro("O acesso continua vencido. Coloca uma chave nova.") }
+                    else { modo = Modo.VENCIDA; monta() }
+                }
                 Conta.Estado.SEM_INTERNET -> erro("Sem internet. Confere a conexão e tenta de novo.")
             }
         }

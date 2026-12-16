@@ -16,7 +16,7 @@ Se o APK for gerado sem as configurações do Firebase, o login fica desligado e
 3. **Firestore Database > Criar banco** (modo produção). Depois, em **Regras**, cole o conteúdo de
    [`firebase/firestore.rules`](../firebase/firestore.rules) e toque em **Publicar**.
 4. **Configurações do projeto (engrenagem) > Geral**: copie a **Chave de API da Web** e o **ID do projeto**.
-5. No GitHub, no repositório TV-online: **Settings > Secrets and variables > Actions > New repository secret**:
+5. No GitHub, no repositório SoundBeat: **Settings > Secrets and variables > Actions > New repository secret**:
    - `FIREBASE_API_KEY` = a chave de API da Web
    - `FIREBASE_PROJECT_ID` = o ID do projeto
 6. Gere o APK de novo (Actions > Gerar APK > Run workflow, ou um commit no `main`).

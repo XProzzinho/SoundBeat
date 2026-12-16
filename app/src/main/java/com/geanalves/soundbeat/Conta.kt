@@ -36,7 +36,11 @@ object Conta {
     private const val CHAVE_ERRADA = "O app foi gerado com a chave do Firebase errada. No GitHub, o Secret FIREBASE_API_KEY " +
         "precisa ser a Chave de API da Web (começa com AIza). Depois é só gerar o app de novo."
 
-    enum class Estado { LIBERADA, SEM_CHAVE, BLOQUEADA, VENCIDA, SEM_INTERNET }
+    enum class Estado { LIBERADA, SEM_CHAVE, BLOQUEADA, VENCIDA, SEM_INTERNET, BANCO_FECHADO }
+
+    /** o banco recusou ler a própria conta: quase sempre as regras do Firestore não foram publicadas */
+    const val BANCO_FECHADO = "O banco do SoundBeat não deixou conferir a conta. No Firebase, em Firestore Database > Regras, " +
+        "cole as regras do SoundBeat e toque em Publicar. Depois tenta de novo."
 
     private lateinit var ctx: Context
     fun init(c: Context) { ctx = c.applicationContext }
@@ -157,8 +161,11 @@ object Conta {
                     else -> Estado.LIBERADA
                 }
             }
-            404 -> Estado.SEM_CHAVE
+            // conta sem chave. O dono (quem está em admins) entra sem precisar gastar uma chave
+            404 -> if (souAdmin(t)) { ed.putLong("vence", 0); Estado.LIBERADA } else Estado.SEM_CHAVE
             -1 -> return Estado.SEM_INTERNET
+            // não derruba quem já estava usando por causa de um problema nas regras
+            403 -> return if (p().getBoolean("liberada", false) && !vencida()) Estado.LIBERADA else Estado.BANCO_FECHADO
             else -> return if (p().getBoolean("liberada", false) && !vencida()) Estado.LIBERADA else Estado.SEM_INTERNET
         }
         // "liberada" quer dizer que a conta tem chave e está ativa; o prazo é conferido à parte (vencida())
@@ -182,6 +189,9 @@ object Conta {
         return inicio + dias * 86_400_000L
     }
 
+    private fun souAdmin(t: String) =
+        get("https://firestore.googleapis.com/v1/$DOCS/admins/$uid", t).first == 200
+
     /** guarda a diferença entre o relógio do celular e o do servidor (para ninguém voltar o relógio) */
     private fun guardaHora(ed: android.content.SharedPreferences.Editor) {
         if (horaServidor > 0) ed.putLong("diferenca", horaServidor - System.currentTimeMillis())
@@ -199,7 +209,12 @@ object Conta {
         when {
             cod == -1 -> return "Sem internet. Confere a conexão e tenta de novo."
             cod == 404 -> return "Essa chave não existe. Confere as letras e números."
-            cod == 403 -> return "Essa chave já foi usada por outra conta."
+            cod == 403 -> {
+                // o banco recusa ler uma chave usada por outra pessoa, mas também recusa tudo se as regras não foram publicadas
+                val (cc, _) = get("https://firestore.googleapis.com/v1/$DOCS/contas/$uid", t)
+                return if (cc == 403) BANCO_FECHADO
+                else "Essa chave já foi usada por outra conta, ou foi criada com algum campo errado. Pede uma chave nova."
+            }
             cod != 200 -> return "Não deu para conferir a chave agora. Tenta de novo."
             campoBool(j, "usada") == true -> return "Essa chave já foi usada por outra conta."
         }

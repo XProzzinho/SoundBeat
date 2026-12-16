@@ -242,6 +242,7 @@ class LoginActivity : Activity() {
                     else { modo = Modo.VENCIDA; monta() }
                 }
                 Conta.Estado.SEM_INTERNET -> erro("Sem internet. Confere a conexão e tenta de novo.")
+                Conta.Estado.BANCO_FECHADO -> erro(Conta.BANCO_FECHADO)
             }
         }
     }

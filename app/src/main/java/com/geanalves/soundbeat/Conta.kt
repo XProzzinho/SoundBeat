@@ -12,14 +12,13 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Conta do SoundBeat: e-mail e senha (Firebase Authentication) + chave de uso (Firestore).
+ * Conta do SoundBeat: e-mail e senha (Firebase Authentication) + a conta no banco (Firestore).
  * Tudo pela internet direto nas APIs do Firebase, sem biblioteca extra.
  *
- * Cada conta só entra depois de usar uma chave. A chave fica em `chaves/{CHAVE}` e
- * a conta liberada fica em `contas/{uid}`. Veja docs/CHAVES.md.
- *
- * Prazo: a chave tem `dias` (30, 90, 365; 0 ou sem o campo = vitalícia). O acesso conta a partir
- * do dia em que a chave é usada (`inicio` da conta). O app de chaves pode mudar o vencimento com `venceEm`.
+ * Não tem mais chave de uso: qualquer pessoa cria a conta e entra direto, com acesso vitalício.
+ * A conta fica em `contas/{uid}`. O dono acompanha tudo pelo app de administrador:
+ * e-mail, se está online agora (`vistoEm`), quanto tempo já usou (`minutosUso`) e se está ativa.
+ * O dono ainda pode pôr um prazo (`venceEm`) ou desativar (`ativa` = false). Veja docs/CONTAS.md.
  *
  * Se o build não tiver as configurações do Firebase, o login fica desligado e o app abre direto.
  */
@@ -36,7 +35,7 @@ object Conta {
     private const val CHAVE_ERRADA = "O app foi gerado com a chave do Firebase errada. No GitHub, o Secret FIREBASE_API_KEY " +
         "precisa ser a Chave de API da Web (começa com AIza). Depois é só gerar o app de novo."
 
-    enum class Estado { LIBERADA, SEM_CHAVE, BLOQUEADA, VENCIDA, SEM_INTERNET, BANCO_FECHADO }
+    enum class Estado { LIBERADA, SAIU, BLOQUEADA, VENCIDA, SEM_INTERNET, BANCO_FECHADO }
 
     /** o banco recusou ler a própria conta: quase sempre as regras do Firestore não foram publicadas */
     const val BANCO_FECHADO = "O banco do SoundBeat não deixou conferir a conta. No Firebase, em Firestore Database > Regras, " +
@@ -59,7 +58,7 @@ object Conta {
     /** hora certa: a do servidor da última conferência, andando junto com o relógio do celular */
     private fun agora() = System.currentTimeMillis() + p().getLong("diferenca", 0)
 
-    /** o prazo da chave já passou? (funciona sem internet) */
+    /** o prazo que o dono colocou já passou? (funciona sem internet) */
     fun vencida(): Boolean = ligado && logado && vence > 0 && agora() >= vence
 
     /** "Vitalício" ou "Vence em 15/01/2027" */
@@ -142,14 +141,21 @@ object Conta {
         return j.optString("id_token")
     }
 
-    // ================================================================ chave de uso
-    /** olha no banco se a conta já usou uma chave e se continua ativa */
+    // ================================================================ conta no banco
+    /** olha no banco se a conta continua ativa. Conta nova (sem documento) é criada na hora, liberada */
     fun verifica(): Estado {
         if (!ligado) return Estado.LIBERADA
-        val t = token() ?: return if (temInternet()) { sair(); Estado.SEM_CHAVE } else Estado.SEM_INTERNET
-        val (cod, j) = get("https://firestore.googleapis.com/v1/$DOCS/contas/$uid", t)
+        val t = token() ?: return if (temInternet()) { sair(); Estado.SAIU } else Estado.SEM_INTERNET
+        var (cod, j) = get("https://firestore.googleapis.com/v1/$DOCS/contas/$uid", t)
+        if (cod == 404) {
+            // primeira vez (ou conta antiga que nunca usou chave): cria a conta e já entra
+            val c = criaConta(t)
+            if (c == 403) return Estado.BANCO_FECHADO
+            if (c == -1) return Estado.SEM_INTERNET
+            val r = get("https://firestore.googleapis.com/v1/$DOCS/contas/$uid", t); cod = r.first; j = r.second
+        }
         val ed = p().edit()
-        if (cod == 200 || cod == 404) guardaHora(ed)
+        if (cod == 200) guardaHora(ed)
         val estado = when (cod) {
             200 -> {
                 val v = venceDaConta(j)
@@ -161,24 +167,79 @@ object Conta {
                     else -> Estado.LIBERADA
                 }
             }
-            // conta sem chave. O dono (quem está em admins) entra sem precisar gastar uma chave
-            404 -> if (souAdmin(t)) { ed.putLong("vence", 0); Estado.LIBERADA } else Estado.SEM_CHAVE
             -1 -> return Estado.SEM_INTERNET
             // não derruba quem já estava usando por causa de um problema nas regras
             403 -> return if (p().getBoolean("liberada", false) && !vencida()) Estado.LIBERADA else Estado.BANCO_FECHADO
             else -> return if (p().getBoolean("liberada", false) && !vencida()) Estado.LIBERADA else Estado.SEM_INTERNET
         }
-        // "liberada" quer dizer que a conta tem chave e está ativa; o prazo é conferido à parte (vencida())
+        // "liberada" quer dizer que a conta existe e está ativa; o prazo é conferido à parte (vencida())
         ed.putBoolean("liberada", estado == Estado.LIBERADA || estado == Estado.VENCIDA)
             .putLong("checou", System.currentTimeMillis()).apply()
         return estado
     }
 
-    /** checa de novo no máximo a cada 6 horas */
-    fun precisaChecar() = ligado && logado && System.currentTimeMillis() - p().getLong("checou", 0) > 6 * 3600_000L
+    /** cria contas/{uid}: ativa, vitalícia, com a hora do servidor. Devolve o código HTTP (409 = já existia) */
+    private fun criaConta(t: String): Int {
+        val escrita = JSONObject()
+            .put("update", JSONObject().put("name", "$DOCS/contas/$uid")
+                .put("fields", JSONObject().put("email", s(email)).put("ativa", b(true)).put("dias", n(0))
+                    .put("minutosUso", n(0)).put("versao", s(versao)).put("aparelho", s(aparelho))))
+            .put("updateTransforms", JSONArray().put(hora("criadaEm")).put(hora("inicio")).put(hora("vistoEm")))
+            .put("currentDocument", JSONObject().put("exists", false))
+        val (cod, _) = post("https://firestore.googleapis.com/v1/$DOCS:commit", JSONObject().put("writes", JSONArray().put(escrita)), t)
+        return cod
+    }
 
-    /** "sb-ab12 cd34" -> "SB-AB12CD34" */
-    fun normaliza(chave: String) = chave.trim().uppercase().replace(Regex("\\s+"), "")
+    /** confere a conta de novo no máximo a cada 15 minutos (para o bloqueio pegar rápido) */
+    fun precisaChecar() = ligado && logado && System.currentTimeMillis() - p().getLong("checou", 0) > 15 * 60_000L
+
+    // ================================================================ online e tempo de uso
+    /** a tela do app está aberta agora? (a MainActivity liga e desliga) */
+    @Volatile var aberto = false
+    private val sinalUi = android.os.Handler(android.os.Looper.getMainLooper())
+    private var sinalLigado = false
+    private var minutosGuardados = 0
+
+    /** a cada 1 minuto com o app aberto ou tocando música: avisa o banco que está online e soma 1 minuto de uso */
+    fun ligaSinal() {
+        if (!ligado || sinalLigado) return
+        sinalLigado = true
+        sinalUi.post(object : Runnable {
+            override fun run() {
+                if (aberto || Fila.tocando) {
+                    val m = synchronized(this@Conta) { minutosGuardados++; minutosGuardados.coerceAtMost(10) }
+                    kotlin.concurrent.thread { if (sinal(m)) synchronized(this@Conta) { minutosGuardados -= m } }
+                }
+                sinalUi.postDelayed(this, 60_000)
+            }
+        })
+        // ao abrir: online na hora (sem somar minuto)
+        kotlin.concurrent.thread { sinal(0) }
+    }
+
+    /** grava vistoEm (hora do servidor) e soma os minutos. Sem internet os minutos ficam guardados para o próximo envio */
+    private fun sinal(minutos: Int): Boolean {
+        if (!logado) return false
+        val t = token() ?: return false
+        val escrita = JSONObject()
+            .put("update", JSONObject().put("name", "$DOCS/contas/$uid")
+                .put("fields", JSONObject().put("versao", s(versao)).put("aparelho", s(aparelho))))
+            .put("updateMask", JSONObject().put("fieldPaths", JSONArray().put("versao").put("aparelho")))
+            .put("updateTransforms", JSONArray().put(hora("vistoEm")).apply {
+                if (minutos > 0) put(JSONObject().put("fieldPath", "minutosUso").put("increment", n(minutos.toLong())))
+            })
+            .put("currentDocument", JSONObject().put("exists", true))
+        val (cod, _) = post("https://firestore.googleapis.com/v1/$DOCS:commit", JSONObject().put("writes", JSONArray().put(escrita)), t)
+        return cod == 200
+    }
+
+    private val versao: String get() = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
+    private val aparelho: String get() = (android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + android.os.Build.MODEL).take(60)
+
+    private fun s(v: String) = JSONObject().put("stringValue", v)
+    private fun b(v: Boolean) = JSONObject().put("booleanValue", v)
+    private fun n(v: Long) = JSONObject().put("integerValue", v.toString())
+    private fun hora(campo: String) = JSONObject().put("fieldPath", campo).put("setToServerValue", "REQUEST_TIME")
 
     /** quando o acesso da conta vence (ms), pelos campos do banco. 0 = vitalício */
     private fun venceDaConta(doc: JSONObject): Long {
@@ -189,76 +250,9 @@ object Conta {
         return inicio + dias * 86_400_000L
     }
 
-    private fun souAdmin(t: String) =
-        get("https://firestore.googleapis.com/v1/$DOCS/admins/$uid", t).first == 200
-
     /** guarda a diferença entre o relógio do celular e o do servidor (para ninguém voltar o relógio) */
     private fun guardaHora(ed: android.content.SharedPreferences.Editor) {
         if (horaServidor > 0) ed.putLong("diferenca", horaServidor - System.currentTimeMillis())
-    }
-
-    /** usa a chave nesta conta. Com renovar = true, troca a chave de uma conta que já existe (acesso vencido).
-     *  Devolve null se deu certo, ou a mensagem de erro */
-    fun usarChave(digitada: String, renovar: Boolean = false): String? {
-        val chave = normaliza(digitada)
-        if (!Regex("[A-Z0-9-]{4,40}").matches(chave)) return "Essa chave não parece certa. Confere as letras e números."
-        val t = token() ?: return if (temInternet()) "Sua sessão acabou. Entra de novo." else "Sem internet. Confere a conexão e tenta de novo."
-
-        // 1) a chave existe e está livre?
-        val (cod, j) = get("https://firestore.googleapis.com/v1/$DOCS/chaves/$chave", t)
-        when {
-            cod == -1 -> return "Sem internet. Confere a conexão e tenta de novo."
-            cod == 404 -> return "Essa chave não existe. Confere as letras e números."
-            cod == 403 -> {
-                // o banco recusa ler uma chave usada por outra pessoa, mas também recusa tudo se as regras não foram publicadas
-                val (cc, _) = get("https://firestore.googleapis.com/v1/$DOCS/contas/$uid", t)
-                return if (cc == 403) BANCO_FECHADO
-                else "Essa chave já foi usada por outra conta, ou foi criada com algum campo errado. Pede uma chave nova."
-            }
-            cod != 200 -> return "Não deu para conferir a chave agora. Tenta de novo."
-            campoBool(j, "usada") == true -> return "Essa chave já foi usada por outra conta."
-        }
-        val dias = campoNum(j, "dias") ?: 0L
-
-        // 2) marca a chave como usada e libera a conta, as duas coisas juntas
-        fun s(v: String) = JSONObject().put("stringValue", v)
-        fun b(v: Boolean) = JSONObject().put("booleanValue", v)
-        fun n(v: Long) = JSONObject().put("integerValue", v.toString())
-        fun hora(campo: String) = JSONObject().put("fieldPath", campo).put("setToServerValue", "REQUEST_TIME")
-        val agora = JSONArray().put(hora("usadaEm"))
-        val conta = if (!renovar) JSONObject()
-            .put("update", JSONObject().put("name", "$DOCS/contas/$uid")
-                .put("fields", JSONObject().put("email", s(email)).put("chave", s(chave)).put("ativa", b(true)).put("dias", n(dias))))
-            .put("updateTransforms", JSONArray().put(hora("criadaEm")).put(hora("inicio")))
-            .put("currentDocument", JSONObject().put("exists", false))
-        else JSONObject()
-            // venceEm fica de fora dos campos, então é apagado: o prazo novo conta a partir de agora
-            .put("update", JSONObject().put("name", "$DOCS/contas/$uid")
-                .put("fields", JSONObject().put("chave", s(chave)).put("dias", n(dias))))
-            .put("updateMask", JSONObject().put("fieldPaths", JSONArray().put("chave").put("dias").put("venceEm")))
-            .put("updateTransforms", JSONArray().put(hora("inicio")))
-            .put("currentDocument", JSONObject().put("exists", true))
-        val escritas = JSONArray()
-            .put(JSONObject()
-                .put("update", JSONObject().put("name", "$DOCS/chaves/$chave")
-                    .put("fields", JSONObject().put("usada", b(true)).put("uid", s(uid)).put("email", s(email))))
-                .put("updateMask", JSONObject().put("fieldPaths", JSONArray().put("usada").put("uid").put("email")))
-                .put("updateTransforms", agora)
-                .put("currentDocument", JSONObject().put("exists", true)))
-            .put(conta)
-        val (c2, _) = post("https://firestore.googleapis.com/v1/$DOCS:commit", JSONObject().put("writes", escritas), t)
-        return when (c2) {
-            200 -> {
-                val ed = p().edit(); guardaHora(ed)
-                val base = if (horaServidor > 0) horaServidor else System.currentTimeMillis()
-                ed.putBoolean("liberada", true).putLong("checou", System.currentTimeMillis())
-                    .putLong("vence", if (dias > 0) base + dias * 86_400_000L else 0).apply()
-                null
-            }
-            -1 -> "Sem internet. Confere a conexão e tenta de novo."
-            403, 409, 400 -> "Essa chave não pôde ser usada (talvez outra pessoa usou agora). Pede outra chave."
-            else -> "Não deu para usar a chave agora. Tenta de novo."
-        }
     }
 
     private fun campoBool(doc: JSONObject, campo: String): Boolean? =

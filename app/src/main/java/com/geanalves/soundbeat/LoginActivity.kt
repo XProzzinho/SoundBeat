@@ -22,7 +22,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.concurrent.thread
 
-/** Tela de entrar / criar conta / usar a chave de uso, no visual neon do SoundBeat */
+/** Tela de entrar / criar conta, no visual neon do SoundBeat. Não precisa de chave: criou, entrou */
 class LoginActivity : Activity() {
     private val BG = Color.parseColor("#121212")
     private val CARD = Color.parseColor("#1E1E24")
@@ -33,14 +33,13 @@ class LoginActivity : Activity() {
     private val AZUL = Color.parseColor("#2563EB")
     private val ERRO = Color.parseColor("#FB7185")
 
-    private enum class Modo { ENTRAR, CRIAR, CHAVE, BLOQUEADA, VENCIDA }
+    private enum class Modo { ENTRAR, CRIAR, BLOQUEADA, VENCIDA }
     private var modo = Modo.ENTRAR
     private var ocupado = false
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var col: LinearLayout
     // o que a pessoa já digitou continua lá quando troca entre Entrar e Criar conta
     private var emailDigitado = ""
-    private var chaveDigitada = ""
 
     private fun d(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -55,9 +54,11 @@ class LoginActivity : Activity() {
             !Conta.logado -> Modo.ENTRAR
             intent.getBooleanExtra("bloqueada", false) -> Modo.BLOQUEADA
             Conta.vencida() -> Modo.VENCIDA
-            else -> Modo.CHAVE
+            else -> Modo.ENTRAR
         }
         monta()
+        // já entrou antes mas a conta ainda não foi conferida: confere sozinho
+        if (Conta.logado && modo == Modo.ENTRAR) confereConta()
     }
 
     // ================================================================ peças
@@ -102,23 +103,17 @@ class LoginActivity : Activity() {
         col.addView(ImageView(this).apply { setImageResource(R.drawable.logo_soundbeat) }, lp(d(150), d(150), 6))
         val (titulo, sub) = when (modo) {
             Modo.ENTRAR -> "Entrar" to "Use seu e-mail e senha do SoundBeat"
-            Modo.CRIAR -> "Criar conta" to "Você precisa de uma chave de uso para criar a conta"
-            Modo.CHAVE -> "Chave de uso" to "Sua conta ${Conta.email} ainda não tem uma chave. Coloca a chave que você recebeu."
-            Modo.BLOQUEADA -> "Conta bloqueada" to "A conta ${Conta.email} foi desativada. Fala com quem te deu a chave."
+            Modo.CRIAR -> "Criar conta" to "É grátis: coloca seu e-mail e uma senha e já pode ouvir"
+            Modo.BLOQUEADA -> "Conta bloqueada" to "A conta ${Conta.email} foi desativada. Fala com o dono do SoundBeat."
             Modo.VENCIDA -> "Seu acesso venceu" to
-                "O acesso da conta ${Conta.email} venceu em ${Conta.data(Conta.vence)}. Coloca uma chave nova para continuar ouvindo."
+                "O acesso da conta ${Conta.email} venceu em ${Conta.data(Conta.vence)}. Fala com o dono do SoundBeat para liberar de novo."
         }
         col.addView(txt(titulo, 26f, INK, true).apply { gravity = Gravity.CENTER }, lp(-1, -2, 4))
         col.addView(txt(sub, 14f, SOFT).apply { gravity = Gravity.CENTER }, lp(-1, -2, 24))
 
-        var email: EditText? = null; var senha: EditText? = null; var senha2: EditText? = null; var chave: EditText? = null
+        var email: EditText? = null; var senha: EditText? = null; var senha2: EditText? = null
         val tipoEmail = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         val tipoSenha = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        val tipoChave = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-
-        fun novaChave(acao: Int) = campo("Chave de uso (ex.: SB-AB12-CD34-EF56)", tipoChave, chaveDigitada, acao).apply {
-            filters = arrayOf(InputFilter.AllCaps(), InputFilter.LengthFilter(40))
-        }
 
         when (modo) {
             Modo.ENTRAR -> {
@@ -128,17 +123,15 @@ class LoginActivity : Activity() {
             Modo.CRIAR -> {
                 email = campo("E-mail", tipoEmail, emailDigitado); col.addView(Neon.caixa(this, email, R.drawable.ic_email), lp(-1, -2, 12))
                 senha = campo("Senha (mínimo 6)", tipoSenha); col.addView(Neon.caixa(this, senha, R.drawable.ic_lock, senha = true), lp(-1, -2, 12))
-                senha2 = campo("Repita a senha", tipoSenha); col.addView(Neon.caixa(this, senha2, R.drawable.ic_lock, senha = true), lp(-1, -2, 12))
-                chave = novaChave(EditorInfo.IME_ACTION_DONE); col.addView(Neon.caixa(this, chave, R.drawable.ic_key), lp(-1, -2, 4))
+                senha2 = campo("Repita a senha", tipoSenha, acao = EditorInfo.IME_ACTION_DONE); col.addView(Neon.caixa(this, senha2, R.drawable.ic_lock, senha = true), lp(-1, -2, 4))
             }
-            Modo.CHAVE, Modo.VENCIDA -> { chave = novaChave(EditorInfo.IME_ACTION_DONE); col.addView(Neon.caixa(this, chave, R.drawable.ic_key), lp(-1, -2, 4)) }
-            Modo.BLOQUEADA -> {}
+            Modo.VENCIDA, Modo.BLOQUEADA -> {}
         }
 
         aviso = Neon.Aviso(this)
         col.addView(aviso, lp(-1, -2, 14).apply { topMargin = d(10) })
 
-        fun guarda() { email?.let { emailDigitado = it.text.toString().trim() }; chave?.let { chaveDigitada = it.text.toString() } }
+        fun guarda() { email?.let { emailDigitado = it.text.toString().trim() } }
 
         val acaoPrincipal: () -> Unit = when (modo) {
             Modo.ENTRAR -> fun() {
@@ -149,44 +142,20 @@ class LoginActivity : Activity() {
             }
             Modo.CRIAR -> fun() {
                 guarda()
-                val e = email!!.text.toString().trim(); val s = senha!!.text.toString(); val c = chave!!.text.toString()
+                val e = email!!.text.toString().trim(); val s = senha!!.text.toString()
                 when {
                     e.isEmpty() -> { erro("Coloca o e-mail."); return }
                     s.length < 6 -> { erro("A senha precisa ter pelo menos 6 letras ou números."); return }
                     s != senha2!!.text.toString() -> { erro("As duas senhas não estão iguais."); return }
-                    Conta.normaliza(c).length < 4 -> { erro("Coloca a chave de uso que você recebeu."); return }
                 }
-                trabalha({
-                    Conta.criar(e, s)?.let { return@trabalha "criar:$it" }
-                    Conta.usarChave(c)?.let { "chave:$it" } ?: ""
-                }) { r ->
-                    when {
-                        r.isEmpty() -> abreApp()
-                        r.startsWith("criar:") -> erro(r.removePrefix("criar:"))
-                        // a conta foi criada mas a chave não deu: fica na tela da chave
-                        else -> { modo = Modo.CHAVE; monta(); erro(r.removePrefix("chave:")) }
-                    }
-                }
+                trabalha({ Conta.criar(e, s) ?: "" }) { r -> if (r.isNotEmpty()) erro(r) else confereConta() }
             }
-            Modo.CHAVE -> fun() {
-                guarda()
-                val c = chave!!.text.toString()
-                if (Conta.normaliza(c).length < 4) { erro("Coloca a chave de uso que você recebeu."); return }
-                trabalha({ Conta.usarChave(c) ?: "" }) { r -> if (r.isNotEmpty()) erro(r) else abreApp() }
-            }
-            Modo.VENCIDA -> fun() {
-                guarda()
-                val c = chave!!.text.toString()
-                if (Conta.normaliza(c).length < 4) { erro("Coloca a chave nova que você recebeu."); return }
-                trabalha({ Conta.usarChave(c, renovar = true) ?: "" }) { r -> if (r.isNotEmpty()) erro(r) else { chaveDigitada = ""; abreApp() } }
-            }
-            Modo.BLOQUEADA -> fun() { confereConta() }
+            Modo.VENCIDA, Modo.BLOQUEADA -> fun() { confereConta() }
         }
-        (chave ?: senha)?.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_DONE && !ocupado) { acaoPrincipal(); true } else false }
+        (senha2 ?: senha)?.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_DONE && !ocupado) { acaoPrincipal(); true } else false }
 
         col.addView(botao(when (modo) {
-            Modo.ENTRAR -> "Entrar"; Modo.CRIAR -> "Criar conta"; Modo.CHAVE -> "Usar chave"; Modo.BLOQUEADA -> "Tentar de novo"
-            Modo.VENCIDA -> "Renovar com a chave"
+            Modo.ENTRAR -> "Entrar"; Modo.CRIAR -> "Criar conta e entrar"; Modo.BLOQUEADA, Modo.VENCIDA -> "Conferir de novo"
         }, acaoPrincipal), lp(-1, -2, 16).apply { topMargin = d(4) })
 
         when (modo) {
@@ -198,15 +167,10 @@ class LoginActivity : Activity() {
                     trabalha({ Conta.esqueciSenha(e) ?: "" }) { r -> if (r.isNotEmpty()) erro(r) else info("Mandamos um e-mail para $e com o link para trocar a senha.") }
                 }, lp(-1, -2))
                 col.addView(txt("Ainda não tem conta?", 13f, SOFT).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = d(18) })
-                col.addView(link("Criar conta com chave de uso") { guarda(); modo = Modo.CRIAR; monta() }, lp(-1, -2))
+                col.addView(link("Criar conta grátis") { guarda(); modo = Modo.CRIAR; monta() }, lp(-1, -2))
             }
             Modo.CRIAR -> col.addView(link("Já tenho conta: Entrar") { guarda(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
-            Modo.CHAVE, Modo.BLOQUEADA -> col.addView(link("Sair e entrar com outra conta") { Conta.sair(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
-            Modo.VENCIDA -> {
-                // quem renovou pelo app de chaves só precisa conferir de novo
-                col.addView(link("Já renovaram meu acesso: conferir") { confereConta() }, lp(-1, -2))
-                col.addView(link("Sair e entrar com outra conta") { Conta.sair(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
-            }
+            Modo.BLOQUEADA, Modo.VENCIDA -> col.addView(link("Sair e entrar com outra conta") { Conta.sair(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
         }
     }
 
@@ -217,15 +181,15 @@ class LoginActivity : Activity() {
         Versao.confere(this) { if (!isFinishing) Versao.barra(this) }
     }
 
-    /** depois de entrar: vê se a conta já tem chave */
+    /** depois de entrar ou criar: confere a conta (conta nova é criada liberada) */
     private fun confereConta() {
         trabalha({ Conta.verifica() }) { e ->
             when (e) {
                 Conta.Estado.LIBERADA -> abreApp()
-                Conta.Estado.SEM_CHAVE -> { modo = if (Conta.logado) Modo.CHAVE else Modo.ENTRAR; monta() }
+                Conta.Estado.SAIU -> { modo = Modo.ENTRAR; monta() }
                 Conta.Estado.BLOQUEADA -> { modo = Modo.BLOQUEADA; monta() }
                 Conta.Estado.VENCIDA -> {
-                    if (modo == Modo.VENCIDA) { monta(); erro("O acesso continua vencido. Coloca uma chave nova.") }
+                    if (modo == Modo.VENCIDA) { monta(); erro("O acesso continua vencido. Fala com o dono do SoundBeat.") }
                     else { modo = Modo.VENCIDA; monta() }
                 }
                 Conta.Estado.SEM_INTERNET -> erro("Sem internet. Confere a conexão e tenta de novo.")

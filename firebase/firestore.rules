@@ -2,29 +2,21 @@ rules_version = '2';
 
 // Regras do banco do SoundBeat (cole em Firebase > Firestore Database > Regras > Publicar).
 //
-// chaves/{CHAVE}   uma chave de uso. Só quem está em admins/ cria, lista e apaga.
-//                  "dias" = prazo do acesso (30, 90, 365). 0 ou sem o campo = vitalícia.
-//                  Uma conta só consegue marcar como usada uma chave livre, para ela mesma.
-// contas/{uid}     a conta liberada (e-mail, chave, ativa, dias, inicio). Só nasce junto com uma chave livre.
-//                  O acesso vence em inicio + dias. "venceEm" (só o admin grava) troca o vencimento.
-//                  Quem tem a conta não muda o próprio prazo; só pode trocar por uma chave nova e livre.
-//                  Para bloquear alguém: mude "ativa" para false.
-// admins/{uid}     quem pode usar o app de chaves. Crie à mão no console.
+// Não tem mais chave de uso: qualquer pessoa cria a conta no SoundBeat e entra direto.
+//
+// contas/{uid}     a conta: email, ativa, dias, inicio, criadaEm, e o que o painel do dono mostra:
+//                  vistoEm (última vez online), minutosUso (tempo total de uso), versao, aparelho.
+//                  A própria pessoa só cria a conta dela (ativa, vitalícia) e depois só manda o "estou online"
+//                  e soma minutos de uso (no máximo 10 por vez). Prazo e bloqueio só o dono muda.
+//                  Para bloquear alguém: "ativa" = false. Para pôr prazo: "venceEm".
+// admins/{uid}     quem pode usar o painel do dono. Crie à mão no console.
+// chaves/{CHAVE}   chaves antigas (não são mais usadas). Só o dono vê e apaga.
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function logado() { return request.auth != null; }
     function admin() {
       return logado() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
-    }
-    function chaveDoc(c) { return /databases/$(database)/documents/chaves/$(c); }
-    function contaDoc(u) { return /databases/$(database)/documents/contas/$(u); }
-
-    // a chave nova está livre, fica marcada para esta conta, e o prazo da conta é o da chave
-    function chaveNovaCerta(uid) {
-      return get(chaveDoc(request.resource.data.chave)).data.usada == false
-        && getAfter(chaveDoc(request.resource.data.chave)).data.uid == uid
-        && request.resource.data.get('dias', 0) == get(chaveDoc(request.resource.data.chave)).data.get('dias', 0);
     }
 
     match /admins/{uid} {
@@ -33,45 +25,34 @@ service cloud.firestore {
     }
 
     match /chaves/{chave} {
-      // quem sabe a chave pode ver se ela está livre (ou se é a dele)
-      allow get: if logado() && (resource == null || resource.data.usada == false
-                    || resource.data.uid == request.auth.uid || admin());
-      allow list, create, delete: if admin();
-      allow update: if admin() || (
-        logado()
-        && resource.data.usada == false
-        && request.resource.data.usada == true
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.email == request.auth.token.email
-        && request.resource.data.usadaEm == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usada', 'uid', 'email', 'usadaEm'])
-        // a conta passa a usar esta chave no mesmo envio (conta nova ou renovação)
-        && getAfter(contaDoc(request.auth.uid)).data.chave == chave
-        && (!exists(contaDoc(request.auth.uid)) || get(contaDoc(request.auth.uid)).data.chave != chave)
-      );
+      allow read, write: if admin();
     }
 
     match /contas/{uid} {
       allow get: if logado() && (request.auth.uid == uid || admin());
       allow list, delete: if admin();
-      allow create: if logado()
+
+      // conta nova: ativa, vitalícia, com a hora do servidor
+      allow create: if admin() || (
+        logado()
         && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['email', 'chave', 'ativa', 'criadaEm', 'dias', 'inicio'])
+        && request.resource.data.keys().hasOnly(['email', 'ativa', 'criadaEm', 'dias', 'inicio',
+                                                 'vistoEm', 'minutosUso', 'versao', 'aparelho'])
         && request.resource.data.ativa == true
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.criadaEm == request.time
-        && (!('inicio' in request.resource.data) || request.resource.data.inicio == request.time)
-        && chaveNovaCerta(uid);
-      // admin muda o que quiser; a própria pessoa só troca por uma chave nova (renovar), com prazo novo a partir de agora
+        && request.resource.data.get('dias', 0) == 0
+        && request.resource.data.get('minutosUso', 0) == 0
+      );
+
+      // o dono muda o que quiser; a própria pessoa só avisa que está online e soma o tempo de uso
       allow update: if admin() || (
         logado()
         && request.auth.uid == uid
-        && resource.data.ativa == true
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['chave', 'dias', 'inicio', 'venceEm'])
-        && request.resource.data.chave != resource.data.chave
-        && request.resource.data.inicio == request.time
-        && !('venceEm' in request.resource.data)
-        && chaveNovaCerta(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vistoEm', 'minutosUso', 'versao', 'aparelho'])
+        && request.resource.data.vistoEm == request.time
+        && request.resource.data.get('minutosUso', 0) >= resource.data.get('minutosUso', 0)
+        && request.resource.data.get('minutosUso', 0) <= resource.data.get('minutosUso', 0) + 10
       );
     }
   }

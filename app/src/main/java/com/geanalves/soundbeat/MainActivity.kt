@@ -74,7 +74,7 @@ class MainActivity : Activity() {
         super.onCreate(s)
         // versão velha demais: só mostra "Aplicativo desatualizado"
         if (Versao.barra(this)) return
-        // sem conta liberada (login + chave de uso), vai pra tela de entrar
+        // sem conta liberada (login), vai pra tela de entrar
         Conta.init(this)
         if (!Conta.liberado()) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
         montou = true
@@ -91,6 +91,8 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         if (Store.nome.isBlank()) ui.postDelayed({ perguntaNome() }, 600)
         ui.post(relogio)
+        // online e tempo de uso para o painel do dono
+        Conta.ligaSinal()
     }
 
     private var montou = false
@@ -102,6 +104,7 @@ class MainActivity : Activity() {
             if (Fila.tocando) Fila.alterna()   // para a música
             Versao.barra(this)
         }
+        Conta.aberto = true
         checaConta()
         Updater.listener = { seguro { avisoAtualizacao() } }
         Updater.continuaDepoisDaPermissao(this)
@@ -109,17 +112,17 @@ class MainActivity : Activity() {
         seguro { avisoAtualizacao() }
         atualizaTudo()
     }
-    override fun onPause() { super.onPause(); Updater.listener = null }
+    override fun onPause() { super.onPause(); Conta.aberto = false; Updater.listener = null }
     override fun onDestroy() { if (montou) { Fila.ouvintes -= ouvinte; ui.removeCallbacks(relogio) }; super.onDestroy() }
 
     /** de vez em quando confere se a conta continua ativa (sem internet, deixa usar) */
     private fun checaConta() {
-        // o prazo da chave acabou (confere até sem internet)
+        // o prazo que o dono colocou acabou (confere até sem internet)
         if (Conta.vencida()) { vaiProLogin(); return }
         if (!Conta.precisaChecar()) return
         thread {
             val e = Conta.verifica()
-            if (e == Conta.Estado.SEM_CHAVE || e == Conta.Estado.BLOQUEADA || e == Conta.Estado.VENCIDA)
+            if (e == Conta.Estado.SAIU || e == Conta.Estado.BLOQUEADA || e == Conta.Estado.VENCIDA)
                 ui.post { vaiProLogin(e == Conta.Estado.BLOQUEADA) }
         }
     }
@@ -258,7 +261,7 @@ class MainActivity : Activity() {
             if (Fila.naTv) "Trocar" else "Ligar") { escolheOnde() }
         if (Conta.ligado) cartao("Sua conta", Conta.email.ifBlank { "Conectada" } + "\n" + Conta.prazoTexto(), "Sair") {
             AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Sair da conta?")
-                .setMessage("Para voltar, é só entrar com o mesmo e-mail e senha. A chave continua na sua conta.")
+                .setMessage("Para voltar, é só entrar com o mesmo e-mail e senha.")
                 .setPositiveButton("Sair") { _, _ -> Conta.sair(); vaiProLogin() }.setNegativeButton("Cancelar", null).show()
         }
         cartao("Seu nome", Store.nome.ifBlank { "Não colocado" }, "Mudar") { perguntaNome() }

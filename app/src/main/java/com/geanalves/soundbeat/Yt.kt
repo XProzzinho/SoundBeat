@@ -139,6 +139,123 @@ object Yt {
         return List(a.length()) { a.getString(it) }
     }
 
+    // ---------------------------------------------------------------- vídeos relacionados (os mesmos da coluna do lado no YouTube)
+    fun relacionados(id: String): List<Found> {
+        val c = URL("https://www.youtube.com/youtubei/v1/next?prettyPrint=false").openConnection() as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 10000
+        c.requestMethod = "POST"; c.doOutput = true
+        c.setRequestProperty("User-Agent", UA)
+        c.setRequestProperty("Content-Type", "application/json")
+        c.setRequestProperty("Accept-Language", "pt-BR,pt;q=0.9")
+        c.setRequestProperty("Cookie", "CONSENT=YES+1; SOCS=CAI")
+        val body = JSONObject()
+            .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", "2.20241210.01.00").put("hl", "pt").put("gl", "BR")))
+            .put("videoId", id)
+        c.outputStream.use { it.write(body.toString().toByteArray()) }
+        val root = JSONObject(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) })
+        val res = root.optJSONObject("contents")?.optJSONObject("twoColumnWatchNextResults")?.optJSONObject("secondaryResults") ?: root
+        val out = mutableListOf<Found>(); walkRel(res, out)
+        return out.filter { it.id != id }.distinctBy { it.id }
+    }
+
+    private val DUR = Regex("""^\d{1,2}(:\d{2}){1,2}$""")
+    private fun msDe(t: String) = t.split(':').fold(0L) { acc, p -> acc * 60 + (p.toLongOrNull() ?: 0) } * 1000
+
+    private fun walkRel(node: Any?, out: MutableList<Found>) {
+        when (node) {
+            is JSONObject -> {
+                node.optJSONObject("compactVideoRenderer")?.let { v -> compacto(v)?.let { out += it }; return }
+                node.optJSONObject("videoRenderer")?.let { v -> toFound(v)?.let { out += it }; return }
+                node.optJSONObject("lockupViewModel")?.let { v -> lockup(v)?.let { out += it }; return }
+                val keys = node.keys()
+                while (keys.hasNext()) walkRel(node.opt(keys.next()), out)
+            }
+            is JSONArray -> for (i in 0 until node.length()) walkRel(node.opt(i), out)
+        }
+    }
+
+    private fun texto(o: JSONObject?): String = o?.optString("simpleText")?.takeIf { it.isNotBlank() }
+        ?: o?.optJSONArray("runs")?.let { r -> (0 until r.length()).joinToString("") { r.optJSONObject(it)?.optString("text") ?: "" } } ?: ""
+
+    private fun compacto(v: JSONObject): Found? {
+        val id = v.optString("videoId").takeIf { it.length == 11 } ?: return null
+        val title = texto(v.optJSONObject("title")).ifBlank { return null }
+        val ms = msDe(texto(v.optJSONObject("lengthText")))
+        if (ms <= 0 || ms > 15 * 60_000) return null
+        val ch = texto(v.optJSONObject("shortBylineText")).ifBlank { texto(v.optJSONObject("longBylineText")) }
+        return Found(id, title, ch, ms, texto(v.optJSONObject("shortViewCountText")), texto(v.optJSONObject("publishedTimeText")))
+    }
+
+    /** formato novo do YouTube (lockupViewModel): título, canal e tempo ficam espalhados em "content"/"text" */
+    private fun lockup(v: JSONObject): Found? {
+        val id = v.optString("contentId").takeIf { it.length == 11 } ?: return null
+        if (!v.optString("contentType").contains("VIDEO")) return null
+        val meta = v.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel") ?: return null
+        val title = meta.optJSONObject("title")?.optString("content")?.takeIf { it.isNotBlank() } ?: return null
+        val textos = mutableListOf<String>(); conteudos(meta.optJSONObject("metadata"), textos)
+        val ms = achaDuracao(v.optJSONObject("contentImage"))?.let { msDe(it) } ?: 0L
+        if (ms > 15 * 60_000) return null
+        val partes = textos.map { it.trim() }.filter { it.isNotBlank() && it != "•" }
+        val views = partes.firstOrNull { it.contains("visualiza", true) || it.contains("views", true) } ?: ""
+        val ago = partes.firstOrNull { it.startsWith("há ", true) } ?: ""
+        val ch = partes.firstOrNull { it != views && it != ago } ?: ""
+        return Found(id, title, ch, ms, views, ago)
+    }
+    private fun conteudos(node: Any?, acc: MutableList<String>) {
+        when (node) {
+            is JSONObject -> {
+                node.optJSONObject("text")?.optString("content")?.takeIf { it.isNotBlank() }?.let { acc += it; return }
+                val keys = node.keys(); while (keys.hasNext()) conteudos(node.opt(keys.next()), acc)
+            }
+            is JSONArray -> for (i in 0 until node.length()) conteudos(node.opt(i), acc)
+        }
+    }
+    private fun achaDuracao(node: Any?): String? {
+        when (node) {
+            is JSONObject -> { val keys = node.keys(); while (keys.hasNext()) { val k = keys.next(); val x = node.opt(k)
+                if (x is String && DUR.matches(x.trim())) return x.trim()
+                achaDuracao(x)?.let { return it } } }
+            is JSONArray -> for (i in 0 until node.length()) achaDuracao(node.opt(i))?.let { return it }
+        }
+        return null
+    }
+
+    // ---------------------------------------------------------------- sobre o artista (o canal dele no YouTube)
+    class Canal(val nome: String, val foto: String, val inscritos: String, val sobre: String)
+
+    fun canal(artista: String): Canal? {
+        val c = URL("https://www.youtube.com/results?hl=pt-BR&gl=BR&sp=EgIQAg%3D%3D&search_query=" + URLEncoder.encode(artista, "UTF-8"))
+            .openConnection() as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 10000
+        c.setRequestProperty("User-Agent", UA)
+        c.setRequestProperty("Accept-Language", "pt-BR,pt;q=0.9")
+        c.setRequestProperty("Cookie", "CONSENT=YES+1; SOCS=CAI")
+        val html = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+        val at = html.indexOf("ytInitialData"); if (at < 0) return null
+        val b = html.indexOf('{', at); val end = html.indexOf(";</script>", b)
+        if (b < 0 || end < 0) return null
+        val root = try { JSONObject(html.substring(b, end)) } catch (_: Exception) { return null }
+        val achados = mutableListOf<JSONObject>(); canais(root, achados)
+        val ch = achados.firstOrNull() ?: return null
+        val nome = texto(ch.optJSONObject("title")).ifBlank { return null }
+        val th = ch.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+        var foto = if (th != null && th.length() > 0) th.optJSONObject(th.length() - 1)?.optString("url") ?: "" else ""
+        if (foto.startsWith("//")) foto = "https:$foto"
+        foto = foto.replace(Regex("""=s\d+-"""), "=s720-")
+        val ins = listOf(texto(ch.optJSONObject("videoCountText")), texto(ch.optJSONObject("subscriberCountText")))
+            .firstOrNull { it.contains("inscrit", true) || it.contains("subscriber", true) } ?: ""
+        return Canal(nome, foto, ins, texto(ch.optJSONObject("descriptionSnippet")))
+    }
+    private fun canais(node: Any?, acc: MutableList<JSONObject>) {
+        when (node) {
+            is JSONObject -> {
+                node.optJSONObject("channelRenderer")?.let { acc += it; return }
+                val keys = node.keys(); while (keys.hasNext()) canais(node.opt(keys.next()), acc)
+            }
+            is JSONArray -> for (i in 0 until node.length()) canais(node.opt(i), acc)
+        }
+    }
+
     fun mais(next: String): Page {
         var pg = maisUma(next); var n = 0
         while (pg.list.isEmpty() && pg.next != null && n++ < 3) pg = maisUma(pg.next!!)

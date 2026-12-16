@@ -137,6 +137,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         when {
             gaveta != null -> { root.removeView(gaveta); gaveta = null }
+            letraView != null -> fechaLetra()
             player != null -> fechaPlayer()
             pilha.isNotEmpty() -> fechaTela()
             aba != 0 -> mostraAba(0)
@@ -304,9 +305,9 @@ class MainActivity : Activity() {
         col.addView(hd)
         if (Fila.naTv) col.addView(statusTv(), lp(-2, -2).apply { topMargin = d(10) })
 
-        // 8 atalhos com a capa de verdade (2 colunas)
+        // 8 atalhos em 2 colunas: primeiro as suas coisas (curtidas e playlists), depois as listas prontas com a capa de verdade
         val fav = Store.artistasFavoritos()
-        val atalhos = listOf(
+        val prontas = listOf(
             "Mais tocadas 2026" to "mais tocadas brasil 2026",
             "Top Brasil" to "top 50 brasil músicas",
             "Piseiro atualizado" to "piseiro 2026 atualizado",
@@ -315,20 +316,28 @@ class MainActivity : Activity() {
             "Modão" to "modão sertanejo raiz",
             "Pagode" to "pagode 2026",
             (if (fav.isNotEmpty()) "Rádio de ${fav[0]}" else "Funk") to (if (fav.isNotEmpty()) "${fav[0]} músicas" else "funk 2026"))
+        class Atalho(val nome: String, val capa: () -> View, val abre: () -> Unit)
+        val atalhos = ArrayList<Atalho>()
+        if (Store.curtidas().isNotEmpty()) atalhos += Atalho("Músicas curtidas", {
+            FrameLayout(this).apply { background = degrade(ROXO, AZUL, 0); addView(txt("♥", 22f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) }
+        }) { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#6D28D9", "#2563EB")) }
+        Store.playlists().filter { Store.musicasDa(it).isNotEmpty() }.take(3).forEach { n -> atalhos += Atalho(n, { mosaico(n) }) { abrePlaylist(n) } }
+        prontas.forEachIndexed { i, (n, q) ->
+            if (atalhos.size >= 8) return@forEachIndexed
+            val g = GENEROS[i % GENEROS.size]
+            atalhos += Atalho(n, { ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = degrade(Color.parseColor(g.second), Color.parseColor(g.third), 0); capaDaBusca(q, this) } }) { abreLista(n, q, null) }
+        }
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (r in 0..3) {
+        atalhos.chunked(2).forEach { par ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (c in 0..1) {
-                val (n, q) = atalhos[r * 2 + c]
+            par.forEachIndexed { c, at ->
                 val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = redondo(CARD, 6); arredonda(this, 6) }
-                val g = GENEROS[(r * 2 + c) % GENEROS.size]
-                val cap = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = degrade(Color.parseColor(g.second), Color.parseColor(g.third), 0) }
-                box.addView(cap, lp(d(56), d(56)))
-                box.addView(txt(n, 13f, INK, true, 2).apply { setPadding(d(10), 0, d(6), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
-                toque(box) { abreLista(n, q, null) }
-                capaDaBusca(q, cap)
+                box.addView(at.capa(), lp(d(56), d(56)))
+                box.addView(txt(at.nome, 13f, INK, true, 2).apply { setPadding(d(10), 0, d(6), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+                toque(box) { at.abre() }
                 row.addView(box, LinearLayout.LayoutParams(0, d(56), 1f).apply { if (c == 0) rightMargin = d(8) })
             }
+            if (par.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, d(56), 1f).apply { leftMargin = d(8) })
             grid.addView(row, lp(-1, -2).apply { topMargin = d(8) })
         }
         col.addView(grid, lp(-1, -2).apply { topMargin = d(10) })
@@ -372,6 +381,53 @@ class MainActivity : Activity() {
                 row.addView(c, lp(d(160), -2).apply { rightMargin = d(14) })
             }
             col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        }
+
+        // estações de rádio: toca músicas do artista (ou do estilo) sem parar, a fila vai se completando sozinha
+        col.addView(tituloGrande("Estações de rádio"))
+        val radios = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val nomesRadio = (fav + GENEROS.map { it.first }).distinct().take(10)
+        nomesRadio.forEach { n ->
+            val g = GENEROS[Math.floorMod(n.hashCode(), GENEROS.size)]
+            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val f = FrameLayout(this).apply { background = degrade(Color.parseColor(g.second), Color.parseColor(g.third), 10); arredonda(this, 10) }
+            val foto = capaView(null, 99)
+            f.addView(foto, FrameLayout.LayoutParams(d(104), d(104), Gravity.CENTER).apply { topMargin = d(10) })
+            f.addView(txt("RÁDIO", 11f, Color.WHITE, true).apply { letterSpacing = 0.1f; setShadowLayer(d(3f), 0f, d(1f), Color.BLACK) },
+                FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, d(8), d(10), 0) })
+            capaDaBusca("$n músicas", foto)
+            c.addView(f, lp(d(150), d(150)))
+            c.addView(txt("Rádio $n", 14f, INK, true).apply { setPadding(0, d(8), 0, 0) }, lp(d(150), -2))
+            c.addView(txt("Músicas de $n e parecidas, sem parar", 12f, SOFT, linhas = 2), lp(d(150), -2))
+            toque(c) { tocaBusca("$n músicas", "Rádio $n") }
+            radios.addView(c, lp(d(150), -2).apply { rightMargin = d(14) })
+        }
+        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(radios) })
+
+        // clipes pra assistir: abrem o player já no modo vídeo
+        col.addView(tituloGrande("Clipes pra assistir"))
+        val clipes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(clipes) })
+        val qClipes = if (fav.isNotEmpty()) "${fav[0]} clipe oficial" else "clipes mais vistos brasil 2026"
+        thread {
+            val l = try { Yt.busca(qClipes).list.take(12) } catch (_: Exception) { emptyList() }
+            ui.post {
+                if (l.isEmpty()) { clipes.addView(txt("Sem internet agora.", 13f, SOFT)); return@post }
+                val larg = d(220)
+                l.forEachIndexed { k, v ->
+                    val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    val th = FrameLayout(this).apply { background = redondo(CHIP, 10); arredonda(this, 10) }
+                    th.addView(ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; Img.carrega(this, v.capa, quadrada = false) }, FrameLayout.LayoutParams(-1, -1))
+                    th.addView(txt(fmt(v.durMs), 11f, Color.WHITE, true).apply { background = redondo(Color.argb(210, 0, 0, 0), 5); setPadding(d(5), d(1), d(5), d(1)) },
+                        FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, d(6), d(6)) })
+                    c.addView(th, lp(larg, larg * 9 / 16))
+                    c.addView(txt(v.musica, 14f, INK, true).apply { setPadding(0, d(8), 0, 0) }, lp(larg, -2))
+                    c.addView(txt(v.artista, 12f, SOFT), lp(larg, -2))
+                    toque(c) { modoVideo = true; Fila.toca(l, k, "Clipes pra assistir"); abrePlayer() }
+                    c.setOnLongClickListener { menuMusica(v); true }
+                    clipes.addView(c, lp(larg, -2).apply { rightMargin = d(14) })
+                }
+            }
         }
 
         // mixes com capa de verdade e o nome por cima
@@ -901,33 +957,56 @@ class MainActivity : Activity() {
     private var arrastando = false
     private var pCapa: ImageView? = null
     private var pCapaId = ""
+    private var modoVideo = false        // "Mudar para vídeo": mostra o clipe do YouTube no lugar da capa
+    private var extrasId = ""
     private fun abrePlayer() {
         if (player != null) { pintaPlayer(player!!); return }
         val p = FrameLayout(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#5B21B6"), BG, BG))
             isClickable = true
         }
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(22), d(18), d(22), d(18)) }
-        p.addView(col, FrameLayout.LayoutParams(-1, -1))
-        val hd = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val tudo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        p.addView(tudo, FrameLayout.LayoutParams(-1, -1))
+        val hd = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(22), d(18), d(22), d(6)) }
         hd.addView(ImageView(this).apply { setImageResource(R.drawable.cn_desce); setPadding(d(6), d(6), d(6), d(6)); toque(this) { fechaPlayer() } }, lp(d(40), d(40)))
         val hdT = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         hdT.addView(txt("TOCANDO DA PLAYLIST", 10f, SOFT, true).apply { letterSpacing = 0.12f; gravity = Gravity.CENTER })
         hdT.addView(txt("", 13f, INK, true).apply { tag = "origem"; gravity = Gravity.CENTER })
         hd.addView(hdT, LinearLayout.LayoutParams(0, -2, 1f))
         hd.addView(txt("⋮", 26f, INK).apply { setPadding(d(10), 0, 0, 0); toque(this) { menuPlayer() } })
-        col.addView(hd)
-        val capa = capaView(null, 18).apply { elevation = d(16).toFloat() }
+        tudo.addView(hd)
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; tag = "rolagem" }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(22), d(8), d(22), d(40)) }
+        sv.addView(col)
+        tudo.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        // capa (modo áudio) ou o vídeo de verdade (modo vídeo)
+        val larg = resources.displayMetrics.widthPixels - d(44)
+        val midia = FrameLayout(this)
+        val capa = capaView(null, 18).apply { elevation = d(16).toFloat(); tag = "capa" }
         pCapa = capa; pCapaId = ""
-        col.addView(capa, lp(-1, 0).apply { topMargin = d(26); bottomMargin = d(24) })
-        capa.post { capa.layoutParams.height = capa.width; capa.requestLayout() }
+        midia.addView(capa, FrameLayout.LayoutParams(-1, larg))
+        val quadro = FrameLayout(this).apply { tag = "quadro"; background = redondo(Color.BLACK, 14); arredonda(this, 14); visibility = View.GONE }
+        // película por cima do vídeo: o toque não pausa nem abre o YouTube
+        quadro.addView(View(this).apply { isClickable = true; setOnClickListener { Fila.alterna() } }, FrameLayout.LayoutParams(-1, -1))
+        midia.addView(quadro, FrameLayout.LayoutParams(-1, larg * 9 / 16))
+        col.addView(midia, lp(-1, -2).apply { topMargin = d(14) })
+
+        // pílula "Mudar para vídeo / áudio"
+        val modo = txt("", 12f, INK, true).apply {
+            tag = "modo"; gravity = Gravity.CENTER_VERTICAL
+            background = redondo(Color.argb(60, 255, 255, 255), 99); setPadding(d(12), d(6), d(14), d(6))
+            toque(this) { modoVideo = !modoVideo; pintaPlayer(p); rolaPraCima(p) }
+        }
+        col.addView(modo, lp(-2, -2).apply { topMargin = d(16) })
+
         val tt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val tcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tcol.addView(txt("", 22f, INK, true).apply { tag = "tit" }); tcol.addView(txt("", 15f, SOFT).apply { tag = "art" })
         tt.addView(tcol, LinearLayout.LayoutParams(0, -2, 1f))
         fun ic(res: Int, tg: String, tam: Int, pad: Int, f: () -> Unit) = ImageView(this).apply { setImageResource(res); tag = tg; setPadding(d(pad), d(pad), d(pad), d(pad)); toque(this, f) }
         tt.addView(ic(R.drawable.pl_add, "hrt", 46, 8) { Fila.atual?.let { val c = Store.alternaCurtida(it); aviso(if (c) "Curtida ♥" else "Tirada das curtidas"); pintaPlayer(p); atualizaTudo() } }, lp(d(46), d(46)))
-        col.addView(tt)
+        col.addView(tt, lp(-1, -2).apply { topMargin = d(12) })
         val sb = SeekBar(this).apply {
             tag = "bar"; max = 1000; setPadding(0, d(12), 0, d(6))
             progressTintList = android.content.res.ColorStateList.valueOf(INK); thumbTintList = android.content.res.ColorStateList.valueOf(INK)
@@ -938,7 +1017,7 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(s: SeekBar?) { arrastando = false; Fila.vai(Fila.dur() * progress / 1000) }
             })
         }
-        col.addView(sb, lp(-1, -2).apply { topMargin = d(14) })
+        col.addView(sb, lp(-1, -2).apply { topMargin = d(10) })
         val tm = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tm.addView(txt("0:00", 11f, SOFT).apply { tag = "t1" }, LinearLayout.LayoutParams(0, -2, 1f))
         tm.addView(txt("0:00", 11f, SOFT).apply { tag = "t2" })
@@ -965,23 +1044,32 @@ class MainActivity : Activity() {
         fun vb(s: String, dl: Int) = txt(s, 15f, INK, true).apply { gravity = Gravity.CENTER; background = redondo(Color.argb(50, 255, 255, 255), 99); setPadding(d(14), d(8), d(14), d(8)); toque(this) { Tv.volume(dl) } }
         vol.addView(vb("🔉  −", -5)); vol.addView(txt("Volume da TV", 12f, SOFT).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f)); vol.addView(vb("+  🔊", 5))
         col.addView(vol, lp(-1, -2).apply { topMargin = d(14) })
+
+        // rolando pra baixo: vídeos relacionados, letra, sobre o artista, artistas da música
+        col.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "extras" }, lp(-1, -2).apply { topMargin = d(26) })
+
         root.addView(p, FrameLayout.LayoutParams(-1, -1))
         p.translationY = root.height.toFloat(); p.animate().translationY(0f).setDuration(250).start()
-        player = p
+        player = p; extrasId = ""
         pintaPlayer(p)
     }
 
+    private fun rolaPraCima(p: View) { p.findViewWithTag<ScrollView>("rolagem")?.smoothScrollTo(0, 0) }
+
     private fun fechaPlayer() {
         val p = player ?: return; player = null
+        Celular.escondeVideo()      // o vídeo volta a ficar escondido; a música continua
+        letraView?.let { root.removeView(it); letraView = null }
         p.animate().translationY(root.height.toFloat()).setDuration(220).withEndAction { root.removeView(p) }.start()
     }
 
     private var pCorId = ""
+    private var pCor = Color.parseColor("#5B21B6")
     private fun pintaPlayer(p: View) {
         val f = Fila.atual ?: return
         p.findViewWithTag<TextView>("origem").text = Fila.origem
         if (pCapaId != f.id) { pCapaId = f.id; pCapa?.let { Img.carrega(it, f.capa) } }
-        if (pCorId != f.id) { pCorId = f.id; Img.cor(f.capa) { c -> if (pCorId == f.id) p.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(c, Color.parseColor("#151515"), Color.parseColor("#121212"))) } }
+        if (pCorId != f.id) { pCorId = f.id; Img.cor(f.capa) { c -> if (pCorId == f.id) { pCor = c; p.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(c, Color.parseColor("#151515"), Color.parseColor("#121212"))); p.findViewWithTag<View>("cartaoLetra")?.background = redondo(c, 16) } } }
         p.findViewWithTag<TextView>("tit").text = f.musica
         p.findViewWithTag<TextView>("art").text = f.artista
         p.findViewWithTag<ImageView>("hrt").apply { if (Store.curtiu(f.id)) setColorFilter(ACC) else clearColorFilter() }
@@ -993,7 +1081,201 @@ class MainActivity : Activity() {
         p.findViewWithTag<ImageView>("disp").apply { if (Fila.naTv) setColorFilter(ACC) else clearColorFilter() }
         p.findViewWithTag<TextView>("castS").text = if (Fila.naTv) textoTv().removePrefix("Tocando no ") else ""
         p.findViewWithTag<View>("vol").visibility = if (Fila.naTv && Tv.ligado) View.VISIBLE else View.GONE
+        // vídeo x áudio (na TV o celular não toca, então não tem vídeo aqui)
+        val verVideo = modoVideo && !Fila.naTv
+        val quadro = p.findViewWithTag<FrameLayout>("quadro")
+        p.findViewWithTag<View>("capa").visibility = if (verVideo) View.GONE else View.VISIBLE
+        quadro.visibility = if (verVideo) View.VISIBLE else View.GONE
+        if (verVideo) Celular.mostraVideo(quadro) else Celular.escondeVideo()
+        p.findViewWithTag<TextView>("modo").apply {
+            visibility = if (Fila.naTv) View.GONE else View.VISIBLE
+            text = if (modoVideo) "♪   Mudar para áudio" else "▶   Mudar para vídeo"
+        }
+        if (extrasId != f.id) { extrasId = f.id; montaExtras(p.findViewWithTag("extras"), f) }
         tempoPlayer(p)
+    }
+
+    // ---------------------------------------------------------------- partes de baixo do player
+    private fun cartao(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = redondo(Color.parseColor("#242424"), 16); setPadding(d(16), d(16), d(16), d(16)) }
+    private fun tituloCartao(s: String) = txt(s, 16f, INK, true).apply { setPadding(0, 0, 0, d(12)) }
+
+    /** separa "DG e Batidão Stronda, Mc Livinho, MC Jvila" em cada artista */
+    private fun artistasDe(s: String): List<String> =
+        s.split(Regex("""(?i)\s*(,|&|\bfeat\.?|\bft\.?|\bpart\.?|\bpart\b|\bcom\b)\s*""")).map { it.trim().trim('(', ')', '.') }.filter { it.length > 1 }.distinctBy { it.lowercase() }.take(6)
+
+    private fun montaExtras(ex: LinearLayout, f: Yt.Found) {
+        ex.removeAllViews()
+        val id = f.id
+        val vivo = { extrasId == id && player != null }
+
+        // 1) vídeos relacionados (o mesmo que o YouTube mostra do lado do vídeo)
+        val rel = cartao().apply { visibility = View.GONE }
+        rel.addView(tituloCartao("Vídeos relacionados"))
+        val relRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        rel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(relRow) })
+        ex.addView(rel, lp(-1, -2).apply { bottomMargin = d(14) })
+        thread {
+            var l = try { Yt.relacionados(id) } catch (_: Exception) { emptyList() }
+            if (l.size < 3) l = try { Yt.busca("${f.artista} músicas").list } catch (_: Exception) { emptyList() }
+            val lista = l.filter { it.id != id }.take(15)
+            ui.post {
+                if (!vivo() || lista.isEmpty()) return@post
+                val larg = d(210)
+                lista.forEachIndexed { k, v ->
+                    val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    val th = FrameLayout(this).apply { background = redondo(CHIP, 10); arredonda(this, 10) }
+                    th.addView(ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; Img.carrega(this, v.capa, quadrada = false) }, FrameLayout.LayoutParams(-1, -1))
+                    if (v.durMs > 0) th.addView(txt(fmt(v.durMs), 11f, Color.WHITE, true).apply { background = redondo(Color.argb(210, 0, 0, 0), 5); setPadding(d(5), d(1), d(5), d(1)) },
+                        FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, d(6), d(6), 0) })
+                    th.addView(txt("▶", 14f, Color.BLACK, true).apply { gravity = Gravity.CENTER; background = redondo(Color.WHITE, 99) },
+                        FrameLayout.LayoutParams(d(34), d(34), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, d(8), d(8)) })
+                    c.addView(th, lp(larg, larg * 9 / 16))
+                    c.addView(txt(v.musica, 13f, INK, true).apply { setPadding(0, d(8), 0, 0) }, lp(larg, -2))
+                    c.addView(txt(v.artista, 12f, SOFT), lp(larg, -2))
+                    toque(c) { modoVideo = true; Fila.toca(lista, k, "Vídeos relacionados"); player?.let { rolaPraCima(it) } }
+                    c.setOnLongClickListener { menuMusica(v); true }
+                    relRow.addView(c, lp(larg, -2).apply { rightMargin = d(12) })
+                }
+                rel.visibility = View.VISIBLE
+            }
+        }
+
+        // 2) prévia da letra (só aparece quando a letra existe)
+        val let = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "cartaoLetra"; background = redondo(pCor, 16); setPadding(d(16), d(16), d(16), d(16)); visibility = View.GONE }
+        ex.addView(let, lp(-1, -2).apply { bottomMargin = d(14) })
+        thread {
+            val l = try { Letra.busca(id, f.musica, f.artista) } catch (_: Exception) { null }
+            ui.post {
+                if (!vivo() || l == null) return@post
+                let.addView(txt("Prévia da letra", 15f, Color.WHITE, true).apply { setPadding(0, 0, 0, d(14)) })
+                l.linhas.take(5).forEach { ln -> let.addView(txt(ln, 19f, Color.WHITE, true, 2).apply { setPadding(0, 0, 0, d(8)) }) }
+                let.addView(txt("Mostrar letra", 13f, Color.BLACK, true).apply {
+                    background = redondo(Color.WHITE, 99); setPadding(d(16), d(9), d(16), d(9)); toque(this) { mostraLetra(f, l) }
+                }, lp(-2, -2).apply { topMargin = d(10) })
+                toque(let) { mostraLetra(f, l) }
+                let.visibility = View.VISIBLE
+            }
+        }
+
+        // 3) sobre o artista (canal do YouTube: foto, inscritos e descrição)
+        val nomes = artistasDe(f.artista)
+        val principal = nomes.firstOrNull() ?: f.artista
+        val sobre = cartao().apply { setPadding(0, 0, 0, d(16)); visibility = View.GONE }
+        ex.addView(sobre, lp(-1, -2).apply { bottomMargin = d(14) })
+        thread {
+            val c = try { Yt.canal(principal) } catch (_: Exception) { null }
+            ui.post {
+                if (!vivo() || c == null) return@post
+                arredonda(sobre, 16)
+                val topo = FrameLayout(this)
+                val foto = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = degrade(ROXO, AZUL, 0) }
+                if (c.foto.isNotBlank()) Img.carrega(foto, c.foto, quadrada = false, corta = false)
+                topo.addView(foto, FrameLayout.LayoutParams(-1, -1))
+                topo.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(150, 0, 0, 0), Color.TRANSPARENT)) }, FrameLayout.LayoutParams(-1, d(60)))
+                topo.addView(txt("Sobre o artista", 15f, Color.WHITE, true).apply { setPadding(d(16), d(14), d(16), 0) }, FrameLayout.LayoutParams(-2, -2))
+                sobre.addView(topo, lp(-1, d(230)))
+                val ln = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(16), d(14), d(16), 0) }
+                val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                tx.addView(txt(c.nome, 18f, INK, true, 2))
+                if (c.inscritos.isNotBlank()) tx.addView(txt(c.inscritos + " no YouTube", 12f, SOFT).apply { setPadding(0, d(3), 0, 0) })
+                ln.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+                val seg = txt("", 13f, INK, true).apply { setPadding(d(16), d(7), d(16), d(7)) }
+                fun pintaSeg() { val s = Store.segue(principal); seg.text = if (s) "Seguindo" else "Seguir"; seg.background = redondo(if (s) Color.argb(40, 192, 132, 252) else Color.TRANSPARENT, 99, 1, if (s) ACC else Color.parseColor("#888888")); seg.setTextColor(if (s) ACC else INK) }
+                pintaSeg()
+                toque(seg) { val s = Store.alternaSeguir(principal); pintaSeg(); aviso(if (s) "Seguindo $principal: aparece no Início" else "Deixou de seguir $principal") }
+                ln.addView(seg)
+                sobre.addView(ln)
+                if (c.sobre.isNotBlank()) sobre.addView(txt(c.sobre, 13f, SOFT, linhas = 4).apply { setPadding(d(16), d(10), d(16), 0) })
+                sobre.visibility = View.VISIBLE
+            }
+        }
+
+        // 4) conheça o artista (atalhos pra mais músicas dele)
+        val conheca = cartao()
+        conheca.addView(tituloCartao("Conheça $principal"))
+        val cRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Músicas de $principal" to "$principal músicas", "Parecidas com $principal" to "músicas parecidas com $principal", "$principal ao vivo" to "$principal ao vivo")
+            .forEachIndexed { k, (nome, q) ->
+                val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                val im = FrameLayout(this).apply { val g = GENEROS[Math.floorMod((principal + k).hashCode(), GENEROS.size)]; background = degrade(Color.parseColor(g.second), Color.parseColor(g.third), 10); arredonda(this, 10) }
+                val iv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                im.addView(iv, FrameLayout.LayoutParams(-1, -1))
+                im.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Color.argb(200, 0, 0, 0), Color.TRANSPARENT)) }, FrameLayout.LayoutParams(-1, d(70), Gravity.BOTTOM))
+                im.addView(txt(nome, 12f, Color.WHITE, true, 2).apply { setPadding(d(8), 0, d(8), d(8)) }, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+                capaDaBusca(q, iv)
+                c.addView(im, lp(d(120), d(150)))
+                toque(c) { fechaPlayer(); abreLista(nome, q, null) }
+                cRow.addView(c, lp(d(120), -2).apply { rightMargin = d(10) })
+            }
+        conheca.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(cRow) })
+        ex.addView(conheca, lp(-1, -2).apply { bottomMargin = d(14) })
+
+        // 5) artistas nesta música (tirados do título do vídeo)
+        if (nomes.size > 1) {
+            val cr = cartao()
+            cr.addView(tituloCartao("Artistas nesta música"))
+            nomes.forEach { a ->
+                val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(6), 0, d(6)) }
+                r.addView(txt(a, 15f, INK), LinearLayout.LayoutParams(0, -2, 1f))
+                r.addView(txt("Ver músicas", 12f, INK, true).apply { setPadding(d(12), d(6), d(12), d(6)); background = redondo(Color.TRANSPARENT, 99, 1, Color.parseColor("#888888")) })
+                toque(r) { fechaPlayer(); abreLista(a, "$a músicas", null) }
+                cr.addView(r)
+            }
+            ex.addView(cr, lp(-1, -2).apply { bottomMargin = d(14) })
+        }
+    }
+
+    // ---------------------------------------------------------------- letra inteira (acompanha a música quando a letra tem tempo)
+    private var letraView: View? = null
+    private fun mostraLetra(f: Yt.Found, l: Letra.L) {
+        if (letraView != null) return
+        val v = FrameLayout(this).apply { background = redondo(pCor, 0); isClickable = true }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        v.addView(col, FrameLayout.LayoutParams(-1, -1))
+        val hd = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(16), d(18), d(16), d(10)) }
+        hd.addView(ImageView(this).apply { setImageResource(R.drawable.cn_desce); setPadding(d(6), d(6), d(6), d(6)); toque(this) { fechaLetra() } }, lp(d(40), d(40)))
+        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        t.addView(txt(f.musica, 15f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+        t.addView(txt(f.artista, 12f, Color.argb(200, 255, 255, 255)).apply { gravity = Gravity.CENTER })
+        hd.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        hd.addView(View(this), lp(d(40), d(40)))
+        col.addView(hd)
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val lin = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(22), d(10), d(22), d(200)) }
+        sv.addView(lin)
+        col.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        val sinc = l.tempos.size == l.linhas.size && l.tempos.isNotEmpty()
+        val views = l.linhas.mapIndexed { i, ln ->
+            txt(ln, 24f, if (sinc) Color.argb(130, 0, 0, 0) else Color.WHITE, true, 4).apply {
+                setPadding(0, d(8), 0, d(8))
+                if (sinc) toque(this) { Fila.vai(l.tempos[i]) }    // tocar numa linha pula pra ela
+            }.also { lin.addView(it) }
+        }
+        if (!sinc) lin.addView(txt("Esta letra não acompanha o tempo da música.", 12f, Color.argb(180, 255, 255, 255), linhas = 2).apply { setPadding(0, d(18), 0, 0) })
+        lin.addView(txt("Letra: LRCLIB", 11f, Color.argb(160, 255, 255, 255)).apply { setPadding(0, d(18), 0, 0) })
+        root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        letraView = v
+        v.translationY = root.height.toFloat(); v.animate().translationY(0f).setDuration(240).start()
+        if (sinc) {
+            var atual = -1
+            val r = object : Runnable { override fun run() {
+                if (letraView !== v) return
+                if (Fila.atual?.id != f.id) { fechaLetra(); return }
+                val pos = Fila.pos()
+                val i = l.tempos.indexOfLast { it <= pos + 300 }
+                if (i != atual) {
+                    atual = i
+                    views.forEachIndexed { k, tv -> tv.setTextColor(when { k == i -> Color.WHITE; k < i -> Color.argb(200, 255, 255, 255); else -> Color.argb(130, 0, 0, 0) }) }
+                    if (i >= 0) sv.smoothScrollTo(0, (views[i].top - sv.height / 3).coerceAtLeast(0))
+                }
+                ui.postDelayed(this, 300)
+            } }
+            ui.post(r)
+        }
+    }
+    private fun fechaLetra() {
+        val v = letraView ?: return; letraView = null
+        v.animate().translationY(root.height.toFloat()).setDuration(200).withEndAction { root.removeView(v) }.start()
     }
 
     private fun compartilha() {

@@ -29,8 +29,32 @@ object Celular {
         override fun onVisibilityChanged(changedView: View, visibility: Int) { super.onVisibilityChanged(changedView, View.VISIBLE) }
     }
 
+    /** o "fundo" onde o YouTube fica escondido (só o som) */
+    private var casa: ViewGroup? = null
+    /** true quando o vídeo está aparecendo no player (modo vídeo) */
+    val noVideo: Boolean get() { val w = web ?: return false; return w.parent != null && w.parent !== casa }
+
+    /** mostra o vídeo de verdade dentro do quadro do player (a música não para) */
+    fun mostraVideo(quadro: ViewGroup) {
+        val w = web ?: return
+        if (w.parent === quadro) return
+        (w.parent as? ViewGroup)?.removeView(w)
+        w.alpha = 1f
+        quadro.addView(w, 0, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    /** volta a esconder o vídeo (só o som) */
+    fun escondeVideo() {
+        val w = web ?: return; val r = casa ?: return
+        if (w.parent === r) return
+        (w.parent as? ViewGroup)?.removeView(w)
+        w.alpha = 0.01f
+        r.addView(w, 0, FrameLayout.LayoutParams(2, 2))
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     fun prende(root: ViewGroup) {
+        casa = root
         val w = web ?: FundoWebView(root.context.applicationContext).apply {
             alpha = 0.01f; isFocusable = false
             settings.javaScriptEnabled = true
@@ -45,6 +69,7 @@ object Celular {
             loadDataWithBaseURL("https://com.geanalves.soundbeat", html, "text/html", "utf-8", null)
         }.also { web = it }
         (w.parent as? ViewGroup)?.removeView(w)
+        w.alpha = 0.01f
         root.addView(w, 0, FrameLayout.LayoutParams(2, 2))
     }
 

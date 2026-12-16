@@ -112,10 +112,13 @@ class MainActivity : Activity() {
 
     /** de vez em quando confere se a conta continua ativa (sem internet, deixa usar) */
     private fun checaConta() {
+        // o prazo da chave acabou (confere até sem internet)
+        if (Conta.vencida()) { vaiProLogin(); return }
         if (!Conta.precisaChecar()) return
         thread {
             val e = Conta.verifica()
-            if (e == Conta.Estado.SEM_CHAVE || e == Conta.Estado.BLOQUEADA) ui.post { vaiProLogin(e == Conta.Estado.BLOQUEADA) }
+            if (e == Conta.Estado.SEM_CHAVE || e == Conta.Estado.BLOQUEADA || e == Conta.Estado.VENCIDA)
+                ui.post { vaiProLogin(e == Conta.Estado.BLOQUEADA) }
         }
     }
     private fun vaiProLogin(bloqueada: Boolean = false) {
@@ -251,7 +254,7 @@ class MainActivity : Activity() {
         }
         cartao(if (Fila.naTv) "Tocando no BeatTV" else "Tocar no BeatTV", if (Fila.naTv) textoTv().removePrefix("BeatTV: ") else "Manda as músicas pras TVs (precisa do BeatPlay)",
             if (Fila.naTv) "Trocar" else "Ligar") { escolheOnde() }
-        if (Conta.ligado) cartao("Sua conta", Conta.email.ifBlank { "Conectada" }, "Sair") {
+        if (Conta.ligado) cartao("Sua conta", Conta.email.ifBlank { "Conectada" } + "\n" + Conta.prazoTexto(), "Sair") {
             AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Sair da conta?")
                 .setMessage("Para voltar, é só entrar com o mesmo e-mail e senha. A chave continua na sua conta.")
                 .setPositiveButton("Sair") { _, _ -> Conta.sair(); vaiProLogin() }.setNegativeButton("Cancelar", null).show()

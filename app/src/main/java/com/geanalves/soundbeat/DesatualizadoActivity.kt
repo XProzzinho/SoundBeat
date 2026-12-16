@@ -55,7 +55,7 @@ class DesatualizadoActivity : Activity() {
         col.addView(txt("Baixar pelo navegador", 14f, ACC, true).apply {
             setPadding(d(8), d(10), d(8), d(10)); isClickable = true
             setOnClickListener {
-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/XProzzinho/TV-online/releases/latest/download/SoundBeat.apk"))) } catch (_: Exception) {}
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/XProzzinho/SoundBeat/releases/latest/download/SoundBeat.apk"))) } catch (_: Exception) {}
             }
         }, lp(-1, -2))
         setContentView(col)

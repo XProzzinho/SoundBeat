@@ -33,7 +33,7 @@ class LoginActivity : Activity() {
     private val AZUL = Color.parseColor("#2563EB")
     private val ERRO = Color.parseColor("#FB7185")
 
-    private enum class Modo { ENTRAR, CRIAR, CHAVE, BLOQUEADA }
+    private enum class Modo { ENTRAR, CRIAR, CHAVE, BLOQUEADA, VENCIDA }
     private var modo = Modo.ENTRAR
     private var ocupado = false
     private val ui = Handler(Looper.getMainLooper())
@@ -48,17 +48,13 @@ class LoginActivity : Activity() {
         super.onCreate(s)
         if (Versao.barra(this)) return
         Conta.init(this)
-        window.statusBarColor = BG; window.navigationBarColor = Color.parseColor("#0A0A0A")
-        val sv = ScrollView(this).apply {
-            isFillViewport = true
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#1A0B33"), BG, BG))
-        }
-        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(d(26), d(40), d(26), d(30)) }
-        sv.addView(col)
-        setContentView(sv)
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(26), d(32), d(26), d(40)) }
+        // fundo roxo até embaixo, ondas neon no pé e o conteúdo no meio da tela
+        setContentView(Neon.tela(this, col))
         modo = when {
             !Conta.logado -> Modo.ENTRAR
             intent.getBooleanExtra("bloqueada", false) -> Modo.BLOQUEADA
+            Conta.vencida() -> Modo.VENCIDA
             else -> Modo.CHAVE
         }
         monta()
@@ -82,19 +78,13 @@ class LoginActivity : Activity() {
         setOnFocusChangeListener { v, foco -> v.background = redondo(CARD, 14, if (foco) 2 else 1, if (foco) ACC else Color.parseColor("#3B2A5C")) }
     }
 
-    private fun botao(s: String, f: () -> Unit) = TextView(this).apply {
-        text = s; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-        typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(ROXO, AZUL)).apply { cornerRadius = d(99).toFloat() }
-        setPadding(0, d(15), 0, d(15)); elevation = d(6).toFloat()
-        toque(this, f)
-    }
+    private fun botao(s: String, f: () -> Unit) = Neon.Botao(this, s) { if (!ocupado) f() }.also { botaoAtual = it }
     private fun link(s: String, f: () -> Unit) = txt(s, 14f, ACC, true).apply { gravity = Gravity.CENTER; setPadding(d(8), d(10), d(8), d(10)); toque(this, f) }
 
-    private var msg: TextView? = null
-    private var roda: ProgressBar? = null
-    private fun erro(s: String?) { msg?.apply { text = s ?: ""; setTextColor(ERRO); visibility = if (s.isNullOrBlank()) View.GONE else View.VISIBLE } }
-    private fun info(s: String) { msg?.apply { text = s; setTextColor(Color.parseColor("#86EFAC")); visibility = View.VISIBLE } }
+    private var aviso: Neon.Aviso? = null
+    private var botaoAtual: Neon.Botao? = null
+    private fun erro(s: String?) { aviso?.apply { if (s.isNullOrBlank()) some() else erro(s) } }
+    private fun info(s: String) { aviso?.ok(s) }
 
     private fun esconde() {
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(col.windowToken, 0)
@@ -102,19 +92,21 @@ class LoginActivity : Activity() {
 
     /** roda f fora da tela e depois chama pronto com o resultado */
     private fun <T> trabalha(f: () -> T, pronto: (T) -> Unit) {
-        ocupado = true; erro(null); roda?.visibility = View.VISIBLE; esconde()
-        thread { val r = f(); ui.post { ocupado = false; roda?.visibility = View.GONE; if (!isFinishing) pronto(r) } }
+        ocupado = true; erro(null); botaoAtual?.espera(true); esconde()
+        thread { val r = f(); ui.post { ocupado = false; botaoAtual?.espera(false); if (!isFinishing) pronto(r) } }
     }
 
     // ================================================================ telas
     private fun monta() {
-        col.removeAllViews()
+        col.removeAllViews(); botaoAtual = null
         col.addView(ImageView(this).apply { setImageResource(R.drawable.logo_soundbeat) }, lp(d(150), d(150), 6))
         val (titulo, sub) = when (modo) {
             Modo.ENTRAR -> "Entrar" to "Use seu e-mail e senha do SoundBeat"
             Modo.CRIAR -> "Criar conta" to "Você precisa de uma chave de uso para criar a conta"
             Modo.CHAVE -> "Chave de uso" to "Sua conta ${Conta.email} ainda não tem uma chave. Coloca a chave que você recebeu."
             Modo.BLOQUEADA -> "Conta bloqueada" to "A conta ${Conta.email} foi desativada. Fala com quem te deu a chave."
+            Modo.VENCIDA -> "Seu acesso venceu" to
+                "O acesso da conta ${Conta.email} venceu em ${Conta.data(Conta.vence)}. Coloca uma chave nova para continuar ouvindo."
         }
         col.addView(txt(titulo, 26f, INK, true).apply { gravity = Gravity.CENTER }, lp(-1, -2, 4))
         col.addView(txt(sub, 14f, SOFT).apply { gravity = Gravity.CENTER }, lp(-1, -2, 24))
@@ -130,23 +122,21 @@ class LoginActivity : Activity() {
 
         when (modo) {
             Modo.ENTRAR -> {
-                email = campo("E-mail", tipoEmail, emailDigitado); col.addView(email, lp(-1, -2, 12))
-                senha = campo("Senha", tipoSenha, acao = EditorInfo.IME_ACTION_DONE); col.addView(senha, lp(-1, -2, 4))
+                email = campo("E-mail", tipoEmail, emailDigitado); col.addView(Neon.caixa(this, email, R.drawable.ic_email), lp(-1, -2, 12))
+                senha = campo("Senha", tipoSenha, acao = EditorInfo.IME_ACTION_DONE); col.addView(Neon.caixa(this, senha, R.drawable.ic_lock, senha = true), lp(-1, -2, 4))
             }
             Modo.CRIAR -> {
-                email = campo("E-mail", tipoEmail, emailDigitado); col.addView(email, lp(-1, -2, 12))
-                senha = campo("Senha (mínimo 6)", tipoSenha); col.addView(senha, lp(-1, -2, 12))
-                senha2 = campo("Repita a senha", tipoSenha); col.addView(senha2, lp(-1, -2, 12))
-                chave = novaChave(EditorInfo.IME_ACTION_DONE); col.addView(chave, lp(-1, -2, 4))
+                email = campo("E-mail", tipoEmail, emailDigitado); col.addView(Neon.caixa(this, email, R.drawable.ic_email), lp(-1, -2, 12))
+                senha = campo("Senha (mínimo 6)", tipoSenha); col.addView(Neon.caixa(this, senha, R.drawable.ic_lock, senha = true), lp(-1, -2, 12))
+                senha2 = campo("Repita a senha", tipoSenha); col.addView(Neon.caixa(this, senha2, R.drawable.ic_lock, senha = true), lp(-1, -2, 12))
+                chave = novaChave(EditorInfo.IME_ACTION_DONE); col.addView(Neon.caixa(this, chave, R.drawable.ic_key), lp(-1, -2, 4))
             }
-            Modo.CHAVE -> { chave = novaChave(EditorInfo.IME_ACTION_DONE); col.addView(chave, lp(-1, -2, 4)) }
+            Modo.CHAVE, Modo.VENCIDA -> { chave = novaChave(EditorInfo.IME_ACTION_DONE); col.addView(Neon.caixa(this, chave, R.drawable.ic_key), lp(-1, -2, 4)) }
             Modo.BLOQUEADA -> {}
         }
 
-        msg = txt("", 13f, ERRO).apply { gravity = Gravity.CENTER; visibility = View.GONE; setPadding(0, d(8), 0, 0) }
-        col.addView(msg, lp(-1, -2, 8))
-        roda = ProgressBar(this).apply { visibility = View.GONE; indeterminateTintList = android.content.res.ColorStateList.valueOf(ACC) }
-        col.addView(roda, lp(d(36), d(36), 8))
+        aviso = Neon.Aviso(this)
+        col.addView(aviso, lp(-1, -2, 14).apply { topMargin = d(10) })
 
         fun guarda() { email?.let { emailDigitado = it.text.toString().trim() }; chave?.let { chaveDigitada = it.text.toString() } }
 
@@ -184,13 +174,20 @@ class LoginActivity : Activity() {
                 if (Conta.normaliza(c).length < 4) { erro("Coloca a chave de uso que você recebeu."); return }
                 trabalha({ Conta.usarChave(c) ?: "" }) { r -> if (r.isNotEmpty()) erro(r) else abreApp() }
             }
+            Modo.VENCIDA -> fun() {
+                guarda()
+                val c = chave!!.text.toString()
+                if (Conta.normaliza(c).length < 4) { erro("Coloca a chave nova que você recebeu."); return }
+                trabalha({ Conta.usarChave(c, renovar = true) ?: "" }) { r -> if (r.isNotEmpty()) erro(r) else { chaveDigitada = ""; abreApp() } }
+            }
             Modo.BLOQUEADA -> fun() { confereConta() }
         }
         (chave ?: senha)?.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_DONE && !ocupado) { acaoPrincipal(); true } else false }
 
         col.addView(botao(when (modo) {
             Modo.ENTRAR -> "Entrar"; Modo.CRIAR -> "Criar conta"; Modo.CHAVE -> "Usar chave"; Modo.BLOQUEADA -> "Tentar de novo"
-        }, acaoPrincipal), lp(-1, -2, 14))
+            Modo.VENCIDA -> "Renovar com a chave"
+        }, acaoPrincipal), lp(-1, -2, 16).apply { topMargin = d(4) })
 
         when (modo) {
             Modo.ENTRAR -> {
@@ -205,6 +202,11 @@ class LoginActivity : Activity() {
             }
             Modo.CRIAR -> col.addView(link("Já tenho conta: Entrar") { guarda(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
             Modo.CHAVE, Modo.BLOQUEADA -> col.addView(link("Sair e entrar com outra conta") { Conta.sair(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
+            Modo.VENCIDA -> {
+                // quem renovou pelo app de chaves só precisa conferir de novo
+                col.addView(link("Já renovaram meu acesso: conferir") { confereConta() }, lp(-1, -2))
+                col.addView(link("Sair e entrar com outra conta") { Conta.sair(); modo = Modo.ENTRAR; monta() }, lp(-1, -2))
+            }
         }
     }
 
@@ -222,7 +224,12 @@ class LoginActivity : Activity() {
                 Conta.Estado.LIBERADA -> abreApp()
                 Conta.Estado.SEM_CHAVE -> { modo = if (Conta.logado) Modo.CHAVE else Modo.ENTRAR; monta() }
                 Conta.Estado.BLOQUEADA -> { modo = Modo.BLOQUEADA; monta() }
+                Conta.Estado.VENCIDA -> {
+                    if (modo == Modo.VENCIDA) { monta(); erro("O acesso continua vencido. Coloca uma chave nova.") }
+                    else { modo = Modo.VENCIDA; monta() }
+                }
                 Conta.Estado.SEM_INTERNET -> erro("Sem internet. Confere a conexão e tenta de novo.")
+                Conta.Estado.BANCO_FECHADO -> erro(Conta.BANCO_FECHADO)
             }
         }
     }

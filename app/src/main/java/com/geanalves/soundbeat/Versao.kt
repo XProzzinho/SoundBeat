@@ -21,8 +21,8 @@ import kotlin.concurrent.thread
  * (assim um número alto demais no arquivo não tranca todo mundo).
  */
 object Versao {
-    private const val ARQUIVO = "https://raw.githubusercontent.com/XProzzinho/TV-online/main/versao-minima.txt"
-    private const val ULTIMA = "https://api.github.com/repos/XProzzinho/TV-online/releases/latest"
+    private const val ARQUIVO = "https://raw.githubusercontent.com/XProzzinho/SoundBeat/main/versao-minima.txt"
+    private const val ULTIMA = "https://api.github.com/repos/XProzzinho/SoundBeat/releases/latest"
 
     private val ui = Handler(Looper.getMainLooper())
     @Volatile private var ultimaChecagem = 0L

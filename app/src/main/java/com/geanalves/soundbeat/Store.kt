@@ -54,8 +54,11 @@ object Store {
         p().edit().putString("playlists", JSONArray(playlists() + n).toString()).apply(); return true
     }
     fun apagaPlaylist(nome: String) {
-        p().edit().putString("playlists", JSONArray(playlists().filter { it != nome }).toString()).remove("pl_$nome").apply()
+        p().edit().putString("playlists", JSONArray(playlists().filter { it != nome }).toString()).remove("pl_$nome").remove("cor_$nome").apply()
     }
+    /** cor da capa escolhida na janela de criar playlist (posição em JanelaPlaylist.CORES) */
+    fun poeCor(nome: String, cor: Int) = p().edit().putInt("cor_$nome", cor).apply()
+    fun corDa(nome: String): Int = p().getInt("cor_$nome", 0)
     fun musicasDa(nome: String): List<Yt.Found> = lista("pl_$nome")
     fun poeNaPlaylist(nome: String, f: Yt.Found): Boolean {
         val l = lista("pl_$nome"); if (l.any { it.id == f.id }) return false

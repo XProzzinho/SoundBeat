@@ -144,6 +144,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            janelaPl != null -> janelaPl?.fecha()
             gaveta != null -> { root.removeView(gaveta); gaveta = null }
             letraView != null -> fechaLetra()
             player != null -> fechaPlayer()
@@ -216,16 +217,18 @@ class MainActivity : Activity() {
     }
 
     // ================================================================ CRIAR / PLAYLISTS
+    /** janela nova de criar playlist (sobe de baixo, com capa, cor e nome) */
+    private var janelaPl: JanelaPlaylist? = null
     private fun criaPlaylist(primeira: Yt.Found?) {
-        val et = EditText(this).apply { hint = "Nome da playlist"; setPadding(d(20), d(14), d(20), d(14)) }
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Criar playlist").setView(et)
-            .setPositiveButton("Criar") { _, _ ->
-                val n = et.text.toString().trim()
-                if (!Store.criaPlaylist(n)) { aviso(if (n.isEmpty()) "Põe um nome" else "Já existe uma com esse nome"); return@setPositiveButton }
-                primeira?.let { Store.poeNaPlaylist(n, it) }
-                aviso("Playlist “$n” criada"); if (aba == 2) mostraAba(2)
-                if (primeira == null) abrePlaylist(n)
-            }.setNegativeButton("Cancelar", null).show()
+        if (janelaPl != null) return
+        val musica = primeira ?: Fila.atual
+        janelaPl = JanelaPlaylist(this, root, musica, primeira != null,
+            criou = { n -> if (aba == 2 && pilha.isEmpty()) mostraAba(2) },
+            adicionarMusicas = { n ->
+                while (pilha.isNotEmpty()) fechaTela(); mostraAba(1)
+                aviso("Busque uma música e toque no ⋮ › Pôr na playlist “$n”")
+            },
+            fechou = { janelaPl = null }).also { it.mostra() }
     }
 
     private fun escolhePlaylist(f: Yt.Found) {
@@ -238,7 +241,8 @@ class MainActivity : Activity() {
 
     private fun abrePlaylist(n: String) {
         val l = Store.musicasDa(n)
-        abreLista(n, null, l, Triple(n, "#6D28D9", "#2563EB"))
+        val k = JanelaPlaylist.CORES[Store.corDa(n).coerceIn(0, JanelaPlaylist.CORES.size - 1)]
+        abreLista(n, null, l, Triple(n, k.second, k.third))
         if (l.isEmpty()) aviso("Playlist vazia: use o ⋮ de uma música › Pôr na playlist")
     }
 
@@ -297,6 +301,11 @@ class MainActivity : Activity() {
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(14), d(16), d(90)) }
         sv.addView(col)
+        // linha de cima: nome do app e, no canto, o tempo de uso da conta
+        val linhaSelo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        linhaSelo.addView(Lima.etiqueta(this, "SoundBeat", INK, 13f), LinearLayout.LayoutParams(0, -2, 1f))
+        if (Conta.ligado && Conta.logado) linhaSelo.addView(Lima.selo(this).apply { tag = "seloUso"; toque(this) { aviso(Conta.prazoTexto()) } })
+        col.addView(linhaSelo, lp(-1, -2).apply { bottomMargin = d(12) })
         // topo: bolinha com a sua letra + pílulas + botão da TV
         val hd = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         hd.addView(avatar(38) { abrePerfil() }, lp(d(38), d(38)))
@@ -530,7 +539,8 @@ class MainActivity : Activity() {
         val g = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = redondo(CHIP, 4); arredonda(this, 4) }
         if (q.size < 4) {
             return FrameLayout(this).apply { background = redondo(CHIP, 4); arredonda(this, 4)
-                if (q.isNotEmpty()) addView(capaView(q[0].capa, 0), FrameLayout.LayoutParams(-1, -1)) else addView(txt("♪", 26f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) }
+                if (q.isNotEmpty()) addView(capaView(q[0].capa, 0), FrameLayout.LayoutParams(-1, -1))
+                else addView(JanelaPlaylist.capa(this@MainActivity, pl, Store.corDa(pl), d(4f), 20f), FrameLayout.LayoutParams(-1, -1)) }
         }
         for (r in 0..1) { val row = LinearLayout(this); for (c in 0..1) row.addView(capaView(q[r * 2 + c].capa, 0), LinearLayout.LayoutParams(0, -1, 1f)); g.addView(row, LinearLayout.LayoutParams(-1, 0, 1f)) }
         return g
@@ -956,7 +966,7 @@ class MainActivity : Activity() {
             if (col != null) {
                 val old = col.findViewWithTag<View>("statusTv")
                 if (old != null) col.removeView(old)
-                if (Fila.naTv) col.addView(statusTv(), 1, lp(-2, -2).apply { topMargin = d(10) })
+                if (Fila.naTv) col.addView(statusTv(), 2, lp(-2, -2).apply { topMargin = d(10) })
             }
         }
     }

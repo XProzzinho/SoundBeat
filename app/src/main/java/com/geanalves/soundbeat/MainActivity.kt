@@ -414,8 +414,8 @@ class MainActivity : Activity() {
         val qClipes = if (fav.isNotEmpty()) "${fav[0]} clipe oficial" else "clipes mais vistos brasil 2026"
         thread {
             val l = try { Yt.busca(qClipes).list.take(12) } catch (_: Exception) { emptyList() }
-            ui.post {
-                if (l.isEmpty()) { clipes.addView(txt("Sem internet agora.", 13f, SOFT)); return@post }
+            ui.post { seguro {
+                if (l.isEmpty()) { clipes.addView(txt("Sem internet agora.", 13f, SOFT)); return@seguro }
                 val larg = d(220)
                 l.forEachIndexed { k, v ->
                     val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -430,7 +430,7 @@ class MainActivity : Activity() {
                     c.setOnLongClickListener { menuMusica(v); true }
                     clipes.addView(c, lp(larg, -2).apply { rightMargin = d(14) })
                 }
-            }
+            } }
         }
 
         // mixes com capa de verdade e o nome por cima
@@ -986,7 +986,7 @@ class MainActivity : Activity() {
         // capa (modo áudio) ou o vídeo de verdade (modo vídeo)
         val larg = resources.displayMetrics.widthPixels - d(44)
         val midia = FrameLayout(this)
-        val capa = capaView(null, 18).apply { elevation = d(16).toFloat(); tag = "capa" }
+        val capa = capaView(null, 18).apply { elevation = d(16).toFloat() }   // sem tag: o Img.carrega usa a tag da capa pra guardar o endereço
         pCapa = capa; pCapaId = ""
         midia.addView(capa, FrameLayout.LayoutParams(-1, larg))
         val quadro = FrameLayout(this).apply { tag = "quadro"; background = redondo(Color.BLACK, 14); arredonda(this, 14); visibility = View.GONE }
@@ -1084,19 +1084,26 @@ class MainActivity : Activity() {
         p.findViewWithTag<ImageView>("disp").apply { if (Fila.naTv) setColorFilter(ACC) else clearColorFilter() }
         p.findViewWithTag<TextView>("castS").text = if (Fila.naTv) textoTv().removePrefix("Tocando no ") else ""
         p.findViewWithTag<View>("vol").visibility = if (Fila.naTv && Tv.ligado) View.VISIBLE else View.GONE
-        // vídeo x áudio (na TV o celular não toca, então não tem vídeo aqui)
-        val verVideo = modoVideo && !Fila.naTv
-        val quadro = p.findViewWithTag<FrameLayout>("quadro")
-        p.findViewWithTag<View>("capa").visibility = if (verVideo) View.GONE else View.VISIBLE
-        quadro.visibility = if (verVideo) View.VISIBLE else View.GONE
-        if (verVideo) Celular.mostraVideo(quadro) else Celular.escondeVideo()
-        p.findViewWithTag<TextView>("modo").apply {
-            visibility = if (Fila.naTv) View.GONE else View.VISIBLE
-            text = if (modoVideo) "♪   Mudar para áudio" else "▶   Mudar para vídeo"
+        // vídeo x áudio (na TV o celular não toca, então não tem vídeo aqui). Se der erro, fica só a capa: nunca fecha o app.
+        seguro {
+            val verVideo = modoVideo && !Fila.naTv
+            val quadro = p.findViewWithTag<FrameLayout>("quadro")
+            if (verVideo && quadro != null) {
+                pCapa?.visibility = View.GONE; quadro.visibility = View.VISIBLE; Celular.mostraVideo(quadro)
+            } else {
+                Celular.escondeVideo(); quadro?.visibility = View.GONE; pCapa?.visibility = View.VISIBLE
+            }
+            p.findViewWithTag<TextView>("modo")?.apply {
+                visibility = if (Fila.naTv) View.GONE else View.VISIBLE
+                text = if (modoVideo) "♪   Mudar para áudio" else "▶   Mudar para vídeo"
+            }
         }
-        if (extrasId != f.id) { extrasId = f.id; montaExtras(p.findViewWithTag("extras"), f) }
+        if (extrasId != f.id) { extrasId = f.id; p.findViewWithTag<LinearLayout>("extras")?.let { ex -> seguro { montaExtras(ex, f) } } }
         tempoPlayer(p)
     }
+
+    /** roda sem deixar um erro fechar o app (as partes novas do player e do Início são extras) */
+    private fun seguro(f: () -> Unit) { try { f() } catch (e: Exception) { android.util.Log.w("SoundBeat", "parte extra falhou", e) } }
 
     // ---------------------------------------------------------------- partes de baixo do player
     private fun cartao(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = redondo(Color.parseColor("#242424"), 16); setPadding(d(16), d(16), d(16), d(16)) }
@@ -1121,8 +1128,8 @@ class MainActivity : Activity() {
             var l = try { Yt.relacionados(id) } catch (_: Exception) { emptyList() }
             if (l.size < 3) l = try { Yt.busca("${f.artista} músicas").list } catch (_: Exception) { emptyList() }
             val lista = l.filter { it.id != id }.take(15)
-            ui.post {
-                if (!vivo() || lista.isEmpty()) return@post
+            ui.post { seguro {
+                if (!vivo() || lista.isEmpty()) return@seguro
                 val larg = d(210)
                 lista.forEachIndexed { k, v ->
                     val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1140,7 +1147,7 @@ class MainActivity : Activity() {
                     relRow.addView(c, lp(larg, -2).apply { rightMargin = d(12) })
                 }
                 rel.visibility = View.VISIBLE
-            }
+            } }
         }
 
         // 2) prévia da letra (só aparece quando a letra existe)
@@ -1148,16 +1155,16 @@ class MainActivity : Activity() {
         ex.addView(let, lp(-1, -2).apply { bottomMargin = d(14) })
         thread {
             val l = try { Letra.busca(id, f.musica, f.artista) } catch (_: Exception) { null }
-            ui.post {
-                if (!vivo() || l == null) return@post
+            ui.post { seguro {
+                if (!vivo() || l == null) return@seguro
                 let.addView(txt("Prévia da letra", 15f, Color.WHITE, true).apply { setPadding(0, 0, 0, d(14)) })
                 l.linhas.take(5).forEach { ln -> let.addView(txt(ln, 19f, Color.WHITE, true, 2).apply { setPadding(0, 0, 0, d(8)) }) }
                 let.addView(txt("Mostrar letra", 13f, Color.BLACK, true).apply {
-                    background = redondo(Color.WHITE, 99); setPadding(d(16), d(9), d(16), d(9)); toque(this) { mostraLetra(f, l) }
+                    background = redondo(Color.WHITE, 99); setPadding(d(16), d(9), d(16), d(9)); toque(this) { seguro { mostraLetra(f, l) } }
                 }, lp(-2, -2).apply { topMargin = d(10) })
-                toque(let) { mostraLetra(f, l) }
+                toque(let) { seguro { mostraLetra(f, l) } }
                 let.visibility = View.VISIBLE
-            }
+            } }
         }
 
         // 3) sobre o artista (canal do YouTube: foto, inscritos e descrição)
@@ -1167,8 +1174,8 @@ class MainActivity : Activity() {
         ex.addView(sobre, lp(-1, -2).apply { bottomMargin = d(14) })
         thread {
             val c = try { Yt.canal(principal) } catch (_: Exception) { null }
-            ui.post {
-                if (!vivo() || c == null) return@post
+            ui.post { seguro {
+                if (!vivo() || c == null) return@seguro
                 arredonda(sobre, 16)
                 val topo = FrameLayout(this)
                 val foto = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = degrade(ROXO, AZUL, 0) }
@@ -1190,7 +1197,7 @@ class MainActivity : Activity() {
                 sobre.addView(ln)
                 if (c.sobre.isNotBlank()) sobre.addView(txt(c.sobre, 13f, SOFT, linhas = 4).apply { setPadding(d(16), d(10), d(16), 0) })
                 sobre.visibility = View.VISIBLE
-            }
+            } }
         }
 
         // 4) conheça o artista (atalhos pra mais músicas dele)
@@ -1264,6 +1271,7 @@ class MainActivity : Activity() {
             val r = object : Runnable { override fun run() {
                 if (letraView !== v) return
                 if (Fila.atual?.id != f.id) { fechaLetra(); return }
+                try {
                 val pos = Fila.pos()
                 val i = l.tempos.indexOfLast { it <= pos + 300 }
                 if (i != atual) {
@@ -1271,6 +1279,7 @@ class MainActivity : Activity() {
                     views.forEachIndexed { k, tv -> tv.setTextColor(when { k == i -> Color.WHITE; k < i -> Color.argb(200, 255, 255, 255); else -> Color.argb(130, 0, 0, 0) }) }
                     if (i >= 0) sv.smoothScrollTo(0, (views[i].top - sv.height / 3).coerceAtLeast(0))
                 }
+                } catch (_: Exception) {}
                 ui.postDelayed(this, 300)
             } }
             ui.post(r)

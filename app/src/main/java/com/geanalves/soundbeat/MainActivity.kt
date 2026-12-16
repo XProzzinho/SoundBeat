@@ -313,7 +313,6 @@ class MainActivity : Activity() {
         // 8 atalhos em 2 colunas: primeiro as suas coisas (curtidas e playlists), depois as listas prontas com a capa de verdade
         val fav = Store.artistasFavoritos()
         val prontas = listOf(
-            "Mais tocadas 2026" to "mais tocadas brasil 2026",
             "Top Brasil" to "top 50 brasil músicas",
             "Piseiro atualizado" to "piseiro 2026 atualizado",
             "Forró e Piseiro" to "forró e piseiro 2026",
@@ -357,20 +356,32 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(d(14), d(12), d(14), d(12))
             addView(txt("DESTAQUE", 11f, Color.WHITE, true).apply { background = redondo(Color.argb(140, 0, 0, 0), 6); setPadding(d(8), d(3), d(8), d(3)) }, lp(-2, -2))
             addView(txt("AS MAIS\nTOCADAS", 30f, Color.WHITE, true, 2).apply { setPadding(0, d(10), 0, 0); setShadowLayer(d(6f), 0f, d(2f), Color.BLACK) })
-            addView(txt("BRASIL 2026", 16f, Color.parseColor("#FDE047"), true))
+            addView(txt("BRASIL ${Calendar.getInstance().get(Calendar.YEAR)}", 16f, Color.parseColor("#FDE047"), true))
         }, FrameLayout.LayoutParams(-1, -1))
         val w = resources.displayMetrics.widthPixels - d(60)
         dest.addView(bf, lp(-1, w * 9 / 16))
         val dr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(4), d(14), 0, 0) }
-        dr.addView(txt("SoundBeat Brasil", 17f, INK), LinearLayout.LayoutParams(0, -2, 1f))
+        dr.addView(txt("Mais vistas no YouTube", 17f, INK), LinearLayout.LayoutParams(0, -2, 1f))
         val ouca = txt("Ouça agora", 15f, Color.BLACK, true).apply { gravity = Gravity.CENTER; background = redondo(Color.WHITE, 99); setPadding(d(20), d(11), d(20), d(11)) }
         dr.addView(ouca)
         dest.addView(dr)
-        val qDest = "mais tocadas brasil 2026"
-        capaDaBusca(qDest, bimg)
-        toque(ouca) { tocaBusca(qDest, "As mais tocadas") }
-        toque(bf) { abreLista("As mais tocadas", qDest, null) }
+        // as músicas brasileiras mais vistas no YouTube neste ano (busca ao vivo; sem resposta, o destaque some)
+        val anoDest = Calendar.getInstance().get(Calendar.YEAR)
+        val nomeDest = "As mais tocadas Brasil $anoDest"
+        var maisTocadas: List<Yt.Found> = emptyList()
+        dest.visibility = View.GONE
+        toque(ouca) { if (maisTocadas.isNotEmpty()) { Fila.aleatorio = false; Fila.toca(maisTocadas, 0, nomeDest); abrePlayer() } }
+        toque(bf) { if (maisTocadas.isNotEmpty()) abreLista(nomeDest, null, maisTocadas) }
         col.addView(dest, lp(-1, -2).apply { topMargin = d(26) })
+        thread {
+            val l = try { Yt.maisTocadasBrasil() } catch (_: Exception) { emptyList() }
+            ui.post { seguro {
+                if (l.isEmpty()) return@seguro
+                maisTocadas = l
+                Img.carrega(bimg, l[0].capa, quadrada = false)
+                dest.visibility = View.VISIBLE
+            } }
+        }
 
         // suas músicas estão com saudade (recentes, capas grandes)
         val rec = Store.recentes()
@@ -723,7 +734,8 @@ class MainActivity : Activity() {
         r.addView(capaView(f.capa, 6), lp(d(54), d(54)))
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(12), 0, d(6), 0) }
         t.addView(txt(f.musica, 15f, if (Fila.atual?.id == f.id) ACC else INK, true))
-        t.addView(txt(listOf(f.artista, if (f.durMs > 0) fmt(f.durMs) else "").filter { it.isNotBlank() }.joinToString(" · "), 12f, SOFT))
+        val vistas = f.views.replace(" de visualizações", "").replace(" visualizações", "").trim()
+        t.addView(txt(listOf(f.artista, vistas, if (f.durMs > 0) fmt(f.durMs) else "").filter { it.isNotBlank() }.joinToString(" · "), 12f, SOFT))
         r.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         r.addView(txt("⋮", 22f, SOFT).apply { setPadding(d(12), d(4), d(4), d(4)); toque(this) { menuMusica(f) } })
         toque(r, aoTocar)

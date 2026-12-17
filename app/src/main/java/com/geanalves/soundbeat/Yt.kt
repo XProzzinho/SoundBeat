@@ -114,20 +114,44 @@ object Yt {
 
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
+    /** "Top 100 músicas — Brasil", a lista oficial do YouTube Music: ele mesmo troca as músicas, então o app acompanha sozinho */
+    const val TOP_100_BRASIL = "lista:PL4fGSI1pDJn7rGBE8kEC0CqTa1nMh9AKB"
+    @Volatile private var topCache: Page? = null
+    @Volatile private var topHora = 0L
+    private fun top100(): Page {
+        topCache?.let { if (System.currentTimeMillis() - topHora < 60 * 60_000) return it }
+        val l = try { playlist(TOP_100_BRASIL.removePrefix("lista:")) } catch (_: Exception) { emptyList() }
+        // se um dia a lista sair do ar, mostra a busca no lugar em vez de ficar vazio
+        if (l.isEmpty()) return busca("top 50 brasil músicas")
+        return Page(l, null).also { topCache = it; topHora = System.currentTimeMillis() }
+    }
+    /** as músicas de uma playlist pública do YouTube, na ordem dela (até 100) */
+    fun playlist(id: String): List<Found> {
+        val root = dados(pagina("https://www.youtube.com/playlist?hl=pt-BR&gl=BR&list=$id")) ?: return emptyList()
+        val out = mutableListOf<Found>(); walkRel(root.optJSONObject("contents") ?: root, out, 60 * 60_000L)
+        return out.filter { it.durMs > 0 }.distinctBy { it.id }
+    }
+    private fun dados(html: String): JSONObject? {
+        val at = html.indexOf("ytInitialData"); if (at < 0) return null
+        val b = html.indexOf('{', at); val end = html.indexOf(";</script>", b)
+        return try { JSONObject(html.substring(b, end)) } catch (_: Exception) { null }
+    }
+
     fun busca(query: String, sp: String? = null): Page {
+        if (query == TOP_100_BRASIL) return top100()
         val filtro = if (sp != null) "&sp=$sp" else ""
-        val c = URL("https://www.youtube.com/results?hl=pt-BR&gl=BR$filtro&search_query=" + URLEncoder.encode(query, "UTF-8"))
-            .openConnection() as HttpURLConnection
+        val html = pagina("https://www.youtube.com/results?hl=pt-BR&gl=BR$filtro&search_query=" + URLEncoder.encode(query, "UTF-8"))
+        val root = dados(html) ?: return Page(parse(html), null)
+        val out = mutableListOf<Found>(); walk(root, out)
+        return Page(out.distinctBy { it.id }, token(root))
+    }
+    private fun pagina(url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 10000
         c.setRequestProperty("User-Agent", UA)
         c.setRequestProperty("Accept-Language", "pt-BR,pt;q=0.9")
         c.setRequestProperty("Cookie", "CONSENT=YES+1; SOCS=CAI")
-        val html = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-        val at = html.indexOf("ytInitialData")
-        val b = html.indexOf('{', at); val end = html.indexOf(";</script>", b)
-        val root = try { JSONObject(html.substring(b, end)) } catch (_: Exception) { return Page(parse(html), null) }
-        val out = mutableListOf<Found>(); walk(root, out)
-        return Page(out.distinctBy { it.id }, token(root))
+        return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
     }
 
     // ---------------------------------------------------------------- as mais tocadas do Brasil no ano
@@ -206,19 +230,21 @@ object Yt {
         return out.filter { it.id != id }.distinctBy { it.id }
     }
 
+    /** "46 mi", "9,8 mil" (nas playlists o YouTube não escreve "visualizações") */
+    private val VISTAS = Regex("""^[\d.,]+[\s\u00a0]+(mil|mi|bi)$""")
     private val DUR = Regex("""^\d{1,2}(:\d{2}){1,2}$""")
     private fun msDe(t: String) = t.split(':').fold(0L) { acc, p -> acc * 60 + (p.toLongOrNull() ?: 0) } * 1000
 
-    private fun walkRel(node: Any?, out: MutableList<Found>) {
+    private fun walkRel(node: Any?, out: MutableList<Found>, maximo: Long = 15 * 60_000L) {
         when (node) {
             is JSONObject -> {
                 node.optJSONObject("compactVideoRenderer")?.let { v -> compacto(v)?.let { out += it }; return }
                 node.optJSONObject("videoRenderer")?.let { v -> toFound(v)?.let { out += it }; return }
-                node.optJSONObject("lockupViewModel")?.let { v -> lockup(v)?.let { out += it }; return }
+                node.optJSONObject("lockupViewModel")?.let { v -> lockup(v, maximo)?.let { out += it }; return }
                 val keys = node.keys()
-                while (keys.hasNext()) walkRel(node.opt(keys.next()), out)
+                while (keys.hasNext()) walkRel(node.opt(keys.next()), out, maximo)
             }
-            is JSONArray -> for (i in 0 until node.length()) walkRel(node.opt(i), out)
+            is JSONArray -> for (i in 0 until node.length()) walkRel(node.opt(i), out, maximo)
         }
     }
 
@@ -235,16 +261,16 @@ object Yt {
     }
 
     /** formato novo do YouTube (lockupViewModel): título, canal e tempo ficam espalhados em "content"/"text" */
-    private fun lockup(v: JSONObject): Found? {
+    private fun lockup(v: JSONObject, maximo: Long): Found? {
         val id = v.optString("contentId").takeIf { it.length == 11 } ?: return null
         if (!v.optString("contentType").contains("VIDEO")) return null
         val meta = v.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel") ?: return null
         val title = meta.optJSONObject("title")?.optString("content")?.takeIf { it.isNotBlank() } ?: return null
         val textos = mutableListOf<String>(); conteudos(meta.optJSONObject("metadata"), textos)
         val ms = achaDuracao(v.optJSONObject("contentImage"))?.let { msDe(it) } ?: 0L
-        if (ms > 15 * 60_000) return null
+        if (ms > maximo) return null
         val partes = textos.map { it.trim() }.filter { it.isNotBlank() && it != "•" }
-        val views = partes.firstOrNull { it.contains("visualiza", true) || it.contains("views", true) } ?: ""
+        val views = partes.firstOrNull { it.contains("visualiza", true) || it.contains("views", true) || VISTAS.matches(it) } ?: ""
         val ago = partes.firstOrNull { it.startsWith("há ", true) } ?: ""
         val ch = partes.firstOrNull { it != views && it != ago } ?: ""
         return Found(id, title, ch, ms, views, ago)

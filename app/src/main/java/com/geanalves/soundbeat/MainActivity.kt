@@ -402,8 +402,10 @@ class MainActivity : Activity() {
         pl.addView(pt, LinearLayout.LayoutParams(0, -2, 1f))
         pl.addView(txt("✎", 18f, Color.WHITE, true).apply { gravity = Gravity.CENTER; background = redondo(Color.argb(45, 255, 255, 255), 99); toque(this) { perguntaNome() } }, lp(d(40), d(40)))
         perfil.addView(pl)
-        if (Conta.ligado) perfil.addView(txt(if (Conta.diasRestantes() == null) "∞  Acesso vitalício" else "⏳  " + Conta.prazoTexto(), 12f, Color.WHITE, true).apply {
-            background = redondo(Color.argb(45, 255, 255, 255), 99); setPadding(d(12), d(6), d(12), d(6))
+        if (Conta.ligado) perfil.addView(txt(if (Conta.diasRestantes() == null) "Acesso vitalício" else "⏳  " + Conta.prazoTexto(), 12f, Color.WHITE, true).apply {
+            val sempre = Conta.diasRestantes() == null
+            if (sempre) Lima.dourado(this, 10)
+            background = redondo(if (sempre) Color.argb(150, 6, 10, 24) else Color.argb(45, 255, 255, 255), 99); setPadding(d(12), d(6), d(12), d(6))
         }, lp(-2, -2).apply { topMargin = d(14) })
         col.addView(perfil, lp(-1, -2).apply { topMargin = d(14) })
 

@@ -1,0 +1,72 @@
+name: Diagnostico tela
+
+on:
+  push:
+    branches: [diagnostico-tela]
+
+jobs:
+  tela:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: actions/checkout@v4
+        with:
+          ref: icones-aba
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Compilar
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+        run: gradle assembleRelease --no-daemon -PversionCode=9999 && cp app/build/outputs/apk/release/app-release.apk sb.apk
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -skin 1080x2340
+          script: |
+            adb install -r sb.apk
+            adb shell pm grant com.geanalves.soundbeat android.permission.POST_NOTIFICATIONS || true
+            adb shell am start -W -n com.geanalves.soundbeat/.MainActivity
+            sleep 5
+            adb shell am force-stop com.geanalves.soundbeat
+            adb root || true
+            sleep 5
+            adb wait-for-device
+            printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n<string name="refresh">teste</string>\n<string name="email">geanderson@teste.com</string>\n<string name="uid">abc</string>\n<boolean name="liberada" value="true" />\n<long name="checou" value="9999999999999" />\n</map>\n' > c.xml
+            printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n<string name="nome">Geanderson</string>\n</map>\n' > s.xml
+            adb push c.xml /data/data/com.geanalves.soundbeat/shared_prefs/soundbeat_conta.xml
+            adb push s.xml /data/data/com.geanalves.soundbeat/shared_prefs/soundbeat.xml
+            adb shell 'U=$(stat -c %u /data/data/com.geanalves.soundbeat); chown $U:$U /data/data/com.geanalves.soundbeat/shared_prefs/*.xml'
+            adb shell am start -W -n com.geanalves.soundbeat/.MainActivity
+            sleep 8
+            adb shell wm size
+            adb shell input tap 756 2260
+            sleep 4
+            adb shell screencap -p /sdcard/a.png && adb pull /sdcard/a.png a.png
+            adb shell input swipe 540 1900 540 500 600
+            sleep 3
+            adb shell screencap -p /sdcard/b.png && adb pull /sdcard/b.png b.png
+            adb shell input swipe 540 1900 540 500 600
+            sleep 3
+            adb shell screencap -p /sdcard/c.png && adb pull /sdcard/c.png c.png
+            adb logcat -d > logcat.txt
+            grep -A20 "FATAL EXCEPTION" logcat.txt | head -40 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tela
+          path: |
+            *.png
+            logcat.txt

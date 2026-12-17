@@ -29,6 +29,10 @@ object Tv {
     var dur = 0L; private set
     var tocando = false; private set
     var tvs: List<String> = emptyList(); private set
+    /** modo festa do BeatPlay: null = BeatPlay antigo, ainda não sabe começar por aqui */
+    var festa: Boolean? = null; private set
+    var festaUrl = ""; private set
+    var pedidos = 0; private set                    // pedidos dos amigos esperando na fila
     private var posAt = 0L
     var aoMudar: (() -> Unit)? = null
 
@@ -39,6 +43,8 @@ object Tv {
             val d = m.data ?: return
             id = d.getString("id") ?: ""; titulo = d.getString("titulo") ?: ""
             pos = d.getLong("pos"); dur = d.getLong("dur"); tocando = d.getBoolean("tocando")
+            festa = if (d.containsKey("festa")) d.getBoolean("festa") else null
+            festaUrl = d.getString("festaUrl") ?: ""; pedidos = d.getInt("pedidos")
             tvs = d.getStringArrayList("tvs") ?: emptyList(); posAt = System.currentTimeMillis()
             aoMudar?.invoke()
         }
@@ -113,6 +119,10 @@ object Tv {
             putLongArray("durs", lista.map { it.durMs }.toLongArray())
         })
     }
+    /** começa ou encerra a festa (QR code na TV, amigos pedem música) */
+    fun festa(on: Boolean) = manda(Bundle().apply { putString("acao", "festa"); putBoolean("on", on) })
+    /** passa pra próxima da fila da TV (o pedido de um amigo) */
+    fun proximaDaTv() = manda(Bundle().apply { putString("acao", "prox") })
     fun pausa() { tocando = false; manda(Bundle().apply { putString("acao", "pausa") }) }
     fun continua() { tocando = true; posAt = System.currentTimeMillis(); manda(Bundle().apply { putString("acao", "continua") }) }
     fun vai(ms: Long) { pos = ms; posAt = System.currentTimeMillis(); manda(Bundle().apply { putString("acao", "ir"); putLong("ms", ms) }) }

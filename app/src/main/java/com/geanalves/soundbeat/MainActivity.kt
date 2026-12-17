@@ -2160,6 +2160,9 @@ class MainActivity : Activity() {
         g.translationY = alto.toFloat(); g.animate().translationY(0f).setDuration(240).start()
     }
 
+    /** os apps não baixam uns aos outros: quem não tem pede pra quem mandou o SoundBeat */
+    private val PEDE_APP = "Peça pra quem te enviou o SoundBeat."
+
     // ================================================================ CONNECT (onde tocar: celular / BeatTV / Bluetooth)
     private fun escolheOnde() {
         if (Tv.instalado(this)) Tv.liga(this)
@@ -2194,7 +2197,7 @@ class MainActivity : Activity() {
             }
             val tvNome = when { !Tv.instalado(this) -> "BeatTV"; Tv.tvs.size == 1 -> Tv.tvs[0]; Tv.tvs.size > 1 -> "Todas as TVs"; else -> "BeatTV" }
             val tvSub = when {
-                !Tv.instalado(this) -> "Instale o BeatPlay pra tocar na TV"
+                !Tv.instalado(this) -> "Precisa do BeatPlay. $PEDE_APP"
                 Tv.erro.isNotEmpty() -> Tv.erro
                 !Tv.ligado -> "Conectando no BeatPlay…"
                 Tv.tvs.isEmpty() -> "Abra o BeatTV na TV"
@@ -2203,7 +2206,7 @@ class MainActivity : Activity() {
             }
             val tvIc = if (Tv.tvs.size > 1) R.drawable.cn_grupo else R.drawable.cn_tv
             val irTv = {
-                if (!Tv.instalado(this)) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/XProzzinho/Trasmiplay/releases/latest/download/Transmiplay.apk")))
+                if (!Tv.instalado(this)) android.widget.Toast.makeText(this, "Você não tem o BeatPlay. $PEDE_APP", android.widget.Toast.LENGTH_LONG).show()
                 else { if (!Fila.naTv) Fila.mandaPraTv(true) else Fila.atual?.let { Fila.pulaPara(Fila.idx) }; if (Fila.atual == null) aviso("Pronto! Escolha uma música que ela toca na TV"); mostraAba(aba) }
                 fecha()
             }
@@ -2239,7 +2242,8 @@ class MainActivity : Activity() {
     private fun cartaoFesta(reabre: () -> Unit): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var visto = ""
-        fun baixaBeatPlay() = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/XProzzinho/Trasmiplay/releases/latest/download/Transmiplay.apk")))
+        // quem já tem atualiza por dentro do próprio BeatPlay (o SoundBeat não baixa outros apps)
+        fun abreBeatPlay() = try { startActivity(packageManager.getLaunchIntentForPackage("com.geanalves.transmiplay")!!) } catch (_: Exception) { aviso("Abra o BeatPlay pra atualizar") }
         fun botao(s: String, fundo: android.graphics.drawable.Drawable, cor: Int, f: () -> Unit) = txt(s, 16f, cor, true).apply {
             gravity = Gravity.CENTER; background = fundo; setPadding(d(8), d(13), d(8), d(13)); toque(this, f)
         }
@@ -2254,19 +2258,18 @@ class MainActivity : Activity() {
             val ligada = instalado && Tv.ligado && Tv.festa == true
             c.addView(txt(if (ligada) "Festa ligada" else "Modo festa", 18f, INK, true))
             c.addView(txt(when {
-                !instalado -> "Instale o BeatPlay pra fazer a festa na TV."
+                !instalado -> "A festa na TV precisa do BeatPlay. $PEDE_APP"
                 Tv.erro.isNotEmpty() -> Tv.erro
                 !Tv.ligado -> "Conectando no BeatPlay…"
-                Tv.festa == null -> "Atualize o BeatPlay pra começar a festa por aqui."
+                Tv.festa == null -> "O BeatPlay está desatualizado. Abra ele e toque em atualizar pra começar a festa por aqui."
                 ligada && Tv.tvs.isEmpty() -> "Abra o BeatTV na TV pra aparecer o QR code."
                 ligada && Tv.pedidos > 0 -> if (Tv.pedidos == 1) "1 pedido de amigo na fila. Ele toca antes da sua playlist." else "${Tv.pedidos} pedidos de amigos na fila. Eles tocam antes da sua playlist."
                 ligada -> "Os amigos leem o QR code na TV e pedem música. Os pedidos tocam antes da sua playlist."
                 else -> "Os amigos no mesmo Wi-Fi leem o QR code na TV e pedem música pelo celular deles."
             }, 14f, SOFT, linhas = 3).apply { setPadding(0, d(4), 0, d(14)) }, lp(-1, -2))
             when {
-                !instalado -> c.addView(botao("Instalar o BeatPlay", Lima.degrade(d(99).toFloat()), Color.WHITE) { baixaBeatPlay() }, lp(-1, -2))
-                !Tv.ligado -> {}
-                Tv.festa == null -> c.addView(botao("Atualizar o BeatPlay", Lima.degrade(d(99).toFloat()), Color.WHITE) { baixaBeatPlay() }, lp(-1, -2))
+                !instalado || !Tv.ligado -> {}
+                Tv.festa == null -> c.addView(botao("Abrir o BeatPlay", Lima.degrade(d(99).toFloat()), Color.WHITE) { abreBeatPlay() }, lp(-1, -2))
                 ligada -> {
                     val l = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     if (Tv.festaUrl.isNotEmpty()) l.addView(botao("Mandar link", Lima.degrade(d(99).toFloat()), Color.WHITE) {

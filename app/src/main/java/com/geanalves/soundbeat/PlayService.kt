@@ -113,6 +113,7 @@ class PlayService : Service() {
             if (marca == ultimaMarca) return    // nada que aparece mudou: não mexe na notificação (evita piscar)
             ultimaMarca = marca
             try { app.getSystemService(NotificationManager::class.java).notify(7, nota(app)) } catch (_: Exception) {}
+            Widget.atualiza(app, if (f != null && capaId == f.id) capa else null)
         }
         private var ultimaMarca = ""
 

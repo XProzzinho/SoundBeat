@@ -128,7 +128,7 @@ object Yt {
     /** as músicas de uma playlist pública do YouTube, na ordem dela (até 100) */
     fun playlist(id: String): List<Found> {
         val root = dados(pagina("https://www.youtube.com/playlist?hl=pt-BR&gl=BR&list=$id")) ?: return emptyList()
-        val out = mutableListOf<Found>(); walkRel(root.optJSONObject("contents") ?: root, out, 60 * 60_000L)
+        val out = mutableListOf<Found>(); walkRel(root.optJSONObject("contents") ?: root, out)
         return out.filter { it.durMs > 0 }.distinctBy { it.id }
     }
     private fun dados(html: String): JSONObject? {

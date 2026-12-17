@@ -165,6 +165,8 @@ class MainActivity : Activity() {
             val e = Conta.verifica()
             if (e == Conta.Estado.SAIU || e == Conta.Estado.BLOQUEADA || e == Conta.Estado.VENCIDA)
                 ui.post { vaiProLogin(e == Conta.Estado.BLOQUEADA) }
+            // o dono pode ter mudado o prazo: o contador lá de cima acerta na hora
+            else ui.post { root.findViewWithTag<TextView>("seloUso")?.let { Lima.pintaSelo(it) } }
         }
     }
     private fun vaiProLogin(bloqueada: Boolean = false) {
@@ -404,8 +406,8 @@ class MainActivity : Activity() {
         perfil.addView(pl)
         if (Conta.ligado) perfil.addView(txt(if (Conta.diasRestantes() == null) "Acesso vitalício" else "⏳  " + Conta.prazoTexto(), 12f, Color.WHITE, true).apply {
             val sempre = Conta.diasRestantes() == null
-            if (sempre) Lima.dourado(this, 10)
-            background = redondo(if (sempre) Color.argb(150, 6, 10, 24) else Color.argb(45, 255, 255, 255), 99); setPadding(d(12), d(6), d(12), d(6))
+            if (sempre) Lima.dourado(this, 10) else Lima.prateado(this)
+            background = redondo(Color.argb(150, 6, 10, 24), 99); setPadding(d(12), d(6), d(12), d(6))
         }, lp(-2, -2).apply { topMargin = d(14) })
         col.addView(perfil, lp(-1, -2).apply { topMargin = d(14) })
 

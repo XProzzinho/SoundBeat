@@ -61,11 +61,11 @@ object Conta {
     /** o prazo que o dono colocou já passou? (funciona sem internet) */
     fun vencida(): Boolean = ligado && logado && vence > 0 && agora() >= vence
 
-    /** "Vitalício" ou "Vence em 15/01/2027" */
+    /** "Acesso vitalício" ou "Faltam 29 dias · vence em 15/01/2027" */
     fun prazoTexto(): String = when {
         vence <= 0 -> "Acesso vitalício"
         vencida() -> "Venceu em ${data(vence)}"
-        else -> "Vence em ${data(vence)}"
+        else -> { val n = diasRestantes() ?: 0; (if (n == 1) "Falta 1 dia" else "Faltam $n dias") + " · vence em ${data(vence)}" }
     }
 
     /** quantos dias de uso ainda faltam; null = vitalício (sem prazo) */

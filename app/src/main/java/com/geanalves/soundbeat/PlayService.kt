@@ -212,7 +212,7 @@ class PlayService : Service() {
                 .setContentIntent(abre).setOngoing(Fila.tocando).setShowWhen(false)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
-                .setColor(android.graphics.Color.parseColor("#8B5CF6"))
+                .setColor(android.graphics.Color.parseColor("#3B82F6"))
                 .setDeleteIntent(acao(c, "fechar", 4))
                 .addAction(botao(c, R.drawable.ic_n_prev, "Anterior", "ant", 1))
                 .addAction(if (Fila.tocando) botao(c, R.drawable.ic_n_pause, "Pausar", "alterna", 2) else botao(c, R.drawable.ic_n_play, "Tocar", "alterna", 2))

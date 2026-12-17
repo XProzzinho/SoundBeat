@@ -15,12 +15,12 @@ import android.widget.TextView
 
 /** "Aplicativo desatualizado": versão velha não entra, só dá para atualizar */
 class DesatualizadoActivity : Activity() {
-    private val BG = Color.parseColor("#121212")
+    private val BG = Color.parseColor("#0C0C0C")
     private val INK = Color.parseColor("#F1F5FF")
     private val SOFT = Color.parseColor("#B3B3B3")
-    private val ACC = Color.parseColor("#C084FC")
-    private val ROXO = Color.parseColor("#6D28D9")
-    private val AZUL = Color.parseColor("#2563EB")
+    private val ACC = Color.parseColor("#5AA9FF")
+    private val ROXO = Color.parseColor("#3B82F6")
+    private val AZUL = Color.parseColor("#1D4ED8")
 
     private lateinit var status: TextView
     private lateinit var botao: TextView
@@ -39,7 +39,7 @@ class DesatualizadoActivity : Activity() {
         window.statusBarColor = BG; window.navigationBarColor = Color.parseColor("#0A0A0A")
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(d(28), d(40), d(28), d(40))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#1A0B33"), BG, BG))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#0F1B33"), BG, BG))
         }
         col.addView(ImageView(this).apply { setImageResource(R.drawable.logo_soundbeat) }, lp(d(150), d(150), 10))
         col.addView(txt("Aplicativo desatualizado", 25f, INK, true), lp(-1, -2, 8))

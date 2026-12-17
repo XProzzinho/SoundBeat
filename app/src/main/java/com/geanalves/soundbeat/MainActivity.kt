@@ -34,17 +34,17 @@ import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     // ---------------------------------------------------------------- cores (neon)
-    private val BG = Color.parseColor("#121212")
-    private val CARD = Color.parseColor("#2A2A2A")
-    private val CHIP = Color.parseColor("#2A2A2A")
-    private val INK = Color.parseColor("#F1F5FF")
-    private val SOFT = Color.parseColor("#B3B3B3")
-    private val ACC = Color.parseColor("#C084FC")
-    private val ROXO = Color.parseColor("#6D28D9")
-    private val AZUL = Color.parseColor("#2563EB")
+    private val BG = Color.parseColor("#0C0C0C")
+    private val CARD = Color.parseColor("#161616")
+    private val CHIP = Color.parseColor("#1C1C1A")
+    private val INK = Color.parseColor("#F5F5F0")
+    private val SOFT = Color.parseColor("#A3A39A")
+    private val ACC = Lima.LIMA
+    private val ROXO = Color.parseColor("#3B82F6")
+    private val AZUL = Color.parseColor("#1D4ED8")
     private val GENEROS = listOf(
         Triple("Piseiro", "#F97316", "#7C2D12"), Triple("Sertanejo", "#EC4899", "#4C0519"), Triple("Funk", "#22D3EE", "#164E63"),
-        Triple("Pagode", "#A3E635", "#365314"), Triple("Forró", "#A78BFA", "#2E1065"), Triple("Arrocha", "#FACC15", "#713F12"),
+        Triple("Pagode", "#A3E635", "#365314"), Triple("Forró", "#818CF8", "#1E1B4B"), Triple("Arrocha", "#FACC15", "#713F12"),
         Triple("Gospel", "#38BDF8", "#0C4A6E"), Triple("Rap", "#F43F5E", "#4C0519"), Triple("Eletrônica", "#2DD4BF", "#134E4A"),
         Triple("Brega", "#FB7185", "#881337"), Triple("Reggae", "#4ADE80", "#14532D"), Triple("Rock", "#94A3B8", "#1E293B"))
 
@@ -79,7 +79,7 @@ class MainActivity : Activity() {
         if (!Conta.liberado()) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
         montou = true
         Store.init(this); Fila.init(this)
-        window.statusBarColor = BG; window.navigationBarColor = Color.parseColor("#0A0A0A")
+        window.statusBarColor = BG; window.navigationBarColor = BG
         root = FrameLayout(this).apply { setBackgroundColor(BG) }
         Celular.prende(root)
         pages = FrameLayout(this)
@@ -157,7 +157,7 @@ class MainActivity : Activity() {
     // ================================================================ peças de tela
     private fun txt(s: CharSequence, size: Float = 14f, color: Int = INK, bold: Boolean = false, linhas: Int = 1) = TextView(this).apply {
         text = s; textSize = size; setTextColor(color)
-        typeface = if (bold) Typeface.create("sans-serif", Typeface.BOLD) else Typeface.create("sans-serif", Typeface.NORMAL)
+        typeface = Lima.fonte(this@MainActivity, if (bold) 700 else 400)
         maxLines = linhas; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = true
     }
     private fun redondo(cor: Int, r: Int, borda: Int = 0, corBorda: Int = 0) = GradientDrawable().apply {
@@ -190,11 +190,11 @@ class MainActivity : Activity() {
         Triple(R.drawable.nav_criar, "Criar", false))
 
     private fun montaNav() {
-        nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(235, 10, 10, 10), Color.parseColor("#0A0A0A"))); gravity = Gravity.CENTER_VERTICAL }
+        nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = android.graphics.drawable.LayerDrawable(arrayOf<android.graphics.drawable.Drawable>(android.graphics.drawable.ColorDrawable(Lima.LINHA), android.graphics.drawable.InsetDrawable(android.graphics.drawable.ColorDrawable(BG), 0, d(1), 0, 0))); gravity = Gravity.CENTER_VERTICAL }
         NAV.forEachIndexed { i, (ic, nome, colorido) ->
             val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; tag = i }
             b.addView(ImageView(this).apply { setImageResource(ic); tag = "ic" }, lp(d(if (colorido) 30 else 24), d(if (colorido) 30 else 24)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-            b.addView(txt(nome, 11f, SOFT).apply { gravity = Gravity.CENTER; setPadding(0, d(if (colorido) 1 else 4), 0, 0) })
+            b.addView(txt(nome.uppercase(), 9.5f, SOFT, true).apply { letterSpacing = 0.06f; gravity = Gravity.CENTER; setPadding(0, d(if (colorido) 1 else 4), 0, 0) })
             toque(b) {
                 if (i == 4) { criaPlaylist(null); return@toque }
                 while (pilha.isNotEmpty()) fechaTela(); mostraAba(i)
@@ -211,8 +211,8 @@ class MainActivity : Activity() {
         for (k in 0 until nav.childCount) {
             val b = nav.getChildAt(k) as LinearLayout
             val on = k == i
-            (b.getChildAt(0) as ImageView).apply { if (NAV[k].third) alpha = if (on) 1f else 0.6f else { setColorFilter(if (on) Color.WHITE else SOFT); alpha = 1f } }
-            (b.getChildAt(1) as TextView).setTextColor(if (on) INK else SOFT)
+            (b.getChildAt(0) as ImageView).apply { if (NAV[k].third) alpha = if (on) 1f else 0.6f else { setColorFilter(if (on) ACC else SOFT); alpha = 1f } }
+            (b.getChildAt(1) as TextView).setTextColor(if (on) ACC else SOFT)
         }
     }
 
@@ -291,8 +291,8 @@ class MainActivity : Activity() {
     }
 
     private fun botaoTv(): View = FrameLayout(this).apply {
-        background = redondo(if (Fila.naTv) ACC else CHIP, 99)
-        addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_cast); setColorFilter(if (Fila.naTv) Color.parseColor("#1A0533") else ACC) },
+        background = if (Fila.naTv) Lima.degrade(d(99).toFloat()) else redondo(CHIP, 99)
+        addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_cast); setColorFilter(if (Fila.naTv) Color.WHITE else ACC) },
             FrameLayout.LayoutParams(d(22), d(22), Gravity.CENTER))
         toque(this) { escolheOnde() }
     }
@@ -301,25 +301,41 @@ class MainActivity : Activity() {
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(14), d(16), d(90)) }
         sv.addView(col)
-        // linha de cima: nome do app e, no canto, o tempo de uso da conta
-        val linhaSelo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        linhaSelo.addView(Lima.etiqueta(this, "SoundBeat", INK, 13f), LinearLayout.LayoutParams(0, -2, 1f))
-        if (Conta.ligado && Conta.logado) linhaSelo.addView(Lima.selo(this).apply { tag = "seloUso"; toque(this) { aviso(Conta.prazoTexto()) } })
-        col.addView(linhaSelo, lp(-1, -2).apply { bottomMargin = d(12) })
-        // topo: bolinha com a sua letra + pílulas + botão da TV
-        val hd = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        hd.addView(avatar(38) { abrePerfil() }, lp(d(38), d(38)))
-        val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(d(10), 0, 0, 0) }
-        listOf("Tudo", "Curtidas", "Recentes", "Artistas").forEachIndexed { i, n ->
-            val p = txt(n, 14f, if (i == 0) Color.parseColor("#1A0533") else INK, i == 0).apply {
-                background = redondo(if (i == 0) ACC else CHIP, 99); setPadding(d(16), d(8), d(16), d(8))
+        col.clipChildren = false
+        // topo no visual Lima: sua bolinha, o nome do app, o tempo de uso no canto e o botão da TV
+        val topo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        topo.addView(avatar(34) { abrePerfil() }, lp(d(34), d(34)))
+        topo.addView(View(this).apply { background = Lima.degrade(d(2f)) }, lp(d(10), d(10)).apply { leftMargin = d(12); rightMargin = d(8) })
+        topo.addView(Lima.etiqueta(this, "SoundBeat", INK, 13f), LinearLayout.LayoutParams(0, -2, 1f))
+        if (Conta.ligado && Conta.logado) topo.addView(Lima.selo(this).apply { tag = "seloUso"; toque(this) { aviso(Conta.prazoTexto()) } }, lp(-2, -2).apply { rightMargin = d(8) })
+        topo.addView(botaoTv(), lp(d(36), d(36)))
+        col.addView(topo, lp(-1, -2))
+        // saudação grande em maiúsculas, a última linha em azul
+        val sd = saudacao().uppercase().split(", ", limit = 2)
+        val manchete = android.text.SpannableStringBuilder()
+        sd.forEachIndexed { k, parte ->
+            if (k > 0) manchete.append(",\n")
+            val ini = manchete.length
+            manchete.append(parte)
+            if (k == sd.lastIndex) {
+                manchete.append(".")
+                manchete.setSpan(android.text.style.ForegroundColorSpan(ACC), ini, manchete.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            toque(p) { when (i) { 1 -> abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#6D28D9", "#2563EB")); 2 -> abreLista("Tocadas recentemente", null, Store.recentes()); 3 -> mostraAba(2) } }
+        }
+        col.addView(Lima.texto(this, manchete, 38f, INK, 700).apply { letterSpacing = -0.02f; setLineSpacing(0f, 0.95f) }, lp(-1, -2).apply { topMargin = d(22) })
+        // faixa de gêneros correndo
+        col.addView(Lima.Faixa(this), lp(-1, d(36)).apply { topMargin = d(20); bottomMargin = d(18); leftMargin = -d(40); rightMargin = -d(40) })
+        // pílulas quadradas: a escolhida em azul degradê
+        val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Tudo", "Curtidas", "Recentes", "Artistas").forEachIndexed { i, n ->
+            val p = Lima.etiqueta(this, n, if (i == 0) Color.WHITE else INK, 12f).apply {
+                background = if (i == 0) Lima.degrade(d(4f)) else Lima.quadrado(CHIP, d(4f), d(1), Lima.LINHA)
+                setPadding(d(14), d(9), d(14), d(9))
+            }
+            toque(p) { when (i) { 1 -> abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8")); 2 -> abreLista("Tocadas recentemente", null, Store.recentes()); 3 -> mostraAba(2) } }
             pills.addView(p, lp(-2, -2).apply { rightMargin = d(8) })
         }
-        hd.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(pills) }, LinearLayout.LayoutParams(0, -2, 1f))
-        hd.addView(botaoTv(), lp(d(38), d(38)).apply { leftMargin = d(6) })
-        col.addView(hd)
+        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; tag = "inicioPilulas"; addView(pills) }, lp(-1, -2))
         if (Fila.naTv) col.addView(statusTv(), lp(-2, -2).apply { topMargin = d(10) })
 
         // 8 atalhos em 2 colunas: primeiro as suas coisas (curtidas e playlists), depois as listas prontas com a capa de verdade
@@ -335,8 +351,8 @@ class MainActivity : Activity() {
         class Atalho(val nome: String, val capa: () -> View, val abre: () -> Unit)
         val atalhos = ArrayList<Atalho>()
         if (Store.curtidas().isNotEmpty()) atalhos += Atalho("Músicas curtidas", {
-            FrameLayout(this).apply { background = degrade(ROXO, AZUL, 0); addView(txt("♥", 22f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) }
-        }) { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#6D28D9", "#2563EB")) }
+            FrameLayout(this).apply { background = Lima.degrade(0f, GradientDrawable.Orientation.TL_BR); addView(txt("♥", 22f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) }
+        }) { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8")) }
         Store.playlists().filter { Store.musicasDa(it).isNotEmpty() }.take(3).forEach { n -> atalhos += Atalho(n, { mosaico(n) }) { abrePlaylist(n) } }
         prontas.forEachIndexed { i, (n, q) ->
             if (atalhos.size >= 8) return@forEachIndexed
@@ -347,7 +363,7 @@ class MainActivity : Activity() {
         atalhos.chunked(2).forEach { par ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             par.forEachIndexed { c, at ->
-                val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = redondo(CARD, 6); arredonda(this, 6) }
+                val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = Lima.quadrado(CARD, d(4f), d(1), Lima.LINHA); arredonda(this, 4) }
                 box.addView(at.capa(), lp(d(56), d(56)))
                 box.addView(txt(at.nome, 13f, INK, true, 2).apply { setPadding(d(10), 0, d(6), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
                 toque(box) { at.abre() }
@@ -359,22 +375,22 @@ class MainActivity : Activity() {
         col.addView(grid, lp(-1, -2).apply { topMargin = d(10) })
 
         // destaque grande
-        val dest = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = redondo(CARD, 18); setPadding(d(14), d(14), d(14), d(14)) }
-        val bf = FrameLayout(this).apply { background = degrade(ROXO, AZUL, 12); arredonda(this, 12) }
+        val dest = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Lima.quadrado(CARD, d(6f), d(1), Lima.LINHA); setPadding(d(14), d(14), d(14), d(14)) }
+        val bf = FrameLayout(this).apply { background = Lima.degrade(d(4f), GradientDrawable.Orientation.TL_BR); arredonda(this, 4) }
         val bimg = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         bf.addView(bimg, FrameLayout.LayoutParams(-1, -1))
         bf.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.argb(200, 0, 0, 0), Color.TRANSPARENT)) }, FrameLayout.LayoutParams(-1, -1))
         bf.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(d(14), d(12), d(14), d(12))
-            addView(txt("DESTAQUE", 11f, Color.WHITE, true).apply { background = redondo(Color.argb(140, 0, 0, 0), 6); setPadding(d(8), d(3), d(8), d(3)) }, lp(-2, -2))
+            addView(Lima.etiqueta(this@MainActivity, "Destaque", Color.WHITE, 11f).apply { background = Lima.degrade(d(3f)); setPadding(d(8), d(4), d(8), d(4)) }, lp(-2, -2))
             addView(txt("AS MAIS\nTOCADAS", 30f, Color.WHITE, true, 2).apply { setPadding(0, d(10), 0, 0); setShadowLayer(d(6f), 0f, d(2f), Color.BLACK) })
-            addView(txt("BRASIL ${Calendar.getInstance().get(Calendar.YEAR)}", 16f, Color.parseColor("#FDE047"), true))
+            addView(txt("BRASIL ${Calendar.getInstance().get(Calendar.YEAR)}", 16f, Color.parseColor("#7DD3FC"), true))
         }, FrameLayout.LayoutParams(-1, -1))
         val w = resources.displayMetrics.widthPixels - d(60)
         dest.addView(bf, lp(-1, w * 9 / 16))
         val dr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(4), d(14), 0, 0) }
         dr.addView(txt("Mais vistas no YouTube", 17f, INK), LinearLayout.LayoutParams(0, -2, 1f))
-        val ouca = txt("Ouça agora", 15f, Color.BLACK, true).apply { gravity = Gravity.CENTER; background = redondo(Color.WHITE, 99); setPadding(d(20), d(11), d(20), d(11)) }
+        val ouca = Lima.etiqueta(this, "Ouça agora", Color.WHITE, 13f).apply { gravity = Gravity.CENTER; background = Lima.degrade(d(4f)); setPadding(d(18), d(12), d(18), d(12)) }
         dr.addView(ouca)
         dest.addView(dr)
         // as músicas brasileiras mais vistas no YouTube neste ano (busca ao vivo; sem resposta, o destaque some)
@@ -551,7 +567,7 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         sv.addView(col)
         val topo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(10), d(16), d(18))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#6D28D9"), Color.parseColor("#2A1A4A"), BG)) }
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#3B82F6"), Color.parseColor("#0F1B33"), BG)) }
         topo.addView(txt("←", 28f, INK).apply { setPadding(0, 0, d(16), d(6)); toque(this) { fechaTela() } })
         val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val av = FrameLayout(this)
@@ -599,7 +615,7 @@ class MainActivity : Activity() {
         abreTela(sv)
     }
 
-    private fun tituloGrande(s: String) = txt(s, 22f, INK, true, 2).apply { setPadding(0, d(30), 0, d(12)) }
+    private fun tituloGrande(s: String) = txt(s.uppercase(), 20f, INK, true, 2).apply { letterSpacing = 0.02f; setPadding(0, d(30), 0, d(12)) }
 
     /** toca direto as músicas de uma busca */
     private fun tocaBusca(q: String, nome: String) {
@@ -611,7 +627,7 @@ class MainActivity : Activity() {
     private fun statusTv(): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; tag = "statusTv"
         val ok = Tv.ligado && Tv.tvs.isNotEmpty()
-        background = if (ok) degrade(Color.parseColor("#9333EA"), Color.parseColor("#3B82F6"), 99, GradientDrawable.Orientation.LEFT_RIGHT) else redondo(CHIP, 99, 1, Color.parseColor("#3B3670"))
+        background = if (ok) Lima.degrade(d(99).toFloat()) else redondo(CHIP, 99, 1, Color.parseColor("#24375E"))
         setPadding(d(12), d(7), d(14), d(7))
         addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_tv); setColorFilter(Color.WHITE) }, lp(d(16), d(16)))
         addView(txt(textoTv(), 13f, Color.WHITE, true).apply { setPadding(d(8), 0, 0, 0) })
@@ -646,8 +662,8 @@ class MainActivity : Activity() {
         if (f.durMs > 0) th.addView(txt(fmt(f.durMs), 12f, Color.WHITE, true).apply {
             background = redondo(Color.argb(210, 0, 0, 0), 6); setPadding(d(6), d(2), d(6), d(2))
         }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, d(8), d(8)) })
-        if (Fila.atual?.id == f.id) th.addView(txt("▶ Tocando", 12f, Color.parseColor("#1A0533"), true).apply {
-            background = redondo(ACC, 6); setPadding(d(8), d(3), d(8), d(3))
+        if (Fila.atual?.id == f.id) th.addView(txt("▶ Tocando", 12f, Color.WHITE, true).apply {
+            background = Lima.degrade(d(6).toFloat()); setPadding(d(8), d(3), d(8), d(3))
         }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(d(8), d(8), 0, 0) })
         c.addView(th, lp(-1, w * 9 / 16))
         val m = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, d(10), 0, 0) }
@@ -668,7 +684,7 @@ class MainActivity : Activity() {
     }
 
     private fun botaoVerMais() = txt("Ver mais", 15f, INK, true).apply {
-        gravity = Gravity.CENTER; background = redondo(CHIP, 99, 1, Color.parseColor("#3B3670"))
+        gravity = Gravity.CENTER; background = redondo(CHIP, 99, 1, Color.parseColor("#24375E"))
     }
 
     private fun titulo(s: String) = txt(s, 19f, INK, true).apply { setPadding(0, d(22), 0, d(10)) }
@@ -701,7 +717,7 @@ class MainActivity : Activity() {
         val info = txt(if (pronta != null) "${pronta.size} músicas" else "Carregando…", 13f, SOFT)
         col.addView(info)
         val bts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val play = txt("▶", 24f, Color.parseColor("#1A0533"), true).apply { gravity = Gravity.CENTER; background = redondo(ACC, 99) }
+        val play = txt("▶", 24f, Color.WHITE, true).apply { gravity = Gravity.CENTER; background = Lima.degrade(d(99).toFloat()) }
         val shuf = txt("⤨  Aleatório", 14f, INK, true).apply { setPadding(d(16), d(10), d(16), d(10)); background = redondo(CHIP, 99) }
         bts.addView(shuf); bts.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)); bts.addView(play, lp(d(58), d(58)))
         col.addView(bts, lp(-1, -2).apply { topMargin = d(12); bottomMargin = d(8) })
@@ -777,7 +793,7 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(22), d(16), 0) }
         col.addView(txt("Buscar", 23f, INK, true))
         val campo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = redondo(Color.WHITE, 10); setPadding(d(12), 0, d(8), 0) }
-        campo.addView(txt("⌕", 22f, Color.parseColor("#1E1B3F")))
+        campo.addView(txt("⌕", 22f, Color.parseColor("#0F1B33")))
         val et = EditText(this).apply {
             hint = "O que você quer ouvir?"; setHintTextColor(Color.parseColor("#64748B")); setTextColor(Color.parseColor("#0F172A"))
             background = null; textSize = 16f; isSingleLine = true; imeOptions = EditorInfo.IME_ACTION_SEARCH; setPadding(d(8), d(12), d(4), d(12))
@@ -899,7 +915,7 @@ class MainActivity : Activity() {
         }
         val cur = Store.curtidas(); val rec = Store.recentes()
         item(FrameLayout(this).apply { background = degrade(ROXO, AZUL, 8); addView(txt("♥", 28f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) },
-            "Músicas curtidas", "Playlist · ${cur.size} músicas") { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#6D28D9", "#2563EB")) }
+            "Músicas curtidas", "Playlist · ${cur.size} músicas") { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8")) }
         item(FrameLayout(this).apply { background = redondo(CHIP, 8); addView(txt("🕘", 26f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) },
             "Tocadas recentemente", "${rec.size} músicas") { abreLista("Tocadas recentemente", null, Store.recentes()) }
         Store.playlists().forEach { n ->
@@ -926,12 +942,12 @@ class MainActivity : Activity() {
     private fun montaMini() {
         mini = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; visibility = View.GONE
-            background = redondo(Color.parseColor("#3B2A5E"), 10); arredonda(this, 10)
+            background = redondo(Color.parseColor("#16213A"), 10); arredonda(this, 10)
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(8), d(8), d(8), d(6)) }
         miniCapa = capaView(null, 6); row.addView(miniCapa, lp(d(42), d(42)))
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(10), 0, d(6), 0) }
-        miniTit = txt("", 14f, Color.WHITE, true); miniSub = txt("", 12f, Color.parseColor("#E9D5FF"), true)
+        miniTit = txt("", 14f, Color.WHITE, true); miniSub = txt("", 12f, Color.parseColor("#BFDBFE"), true)
         t.addView(miniTit); t.addView(miniSub)
         row.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         fun ib(res: Int, tam: Int, f: () -> Unit) = ImageView(this).apply { setImageResource(res); setPadding(d(8), d(8), d(8), d(8)); toque(this, f) }.also { row.addView(it, lp(d(tam), d(tam))) }
@@ -939,7 +955,7 @@ class MainActivity : Activity() {
         miniCurte = ib(R.drawable.pl_add, 42) { Fila.atual?.let { val c = Store.alternaCurtida(it); aviso(if (c) "Curtida ♥" else "Tirada das curtidas"); atualizaTudo() } }
         miniPlay = ib(R.drawable.mi_pause, 44) { Fila.alterna() }.apply { setPadding(d(11), d(11), d(11), d(11)) }
         mini.addView(row)
-        miniBar = View(this).apply { setBackgroundColor(Color.WHITE) }
+        miniBar = View(this).apply { background = Lima.degrade(0f) }
         mini.addView(FrameLayout(this).apply { setBackgroundColor(Color.argb(60, 255, 255, 255)); addView(miniBar, FrameLayout.LayoutParams(0, -1)) }, lp(-1, d(2)))
         toque(mini) { abrePlayer() }
         root.addView(mini, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { leftMargin = d(8); rightMargin = d(8); bottomMargin = d(72) })
@@ -966,7 +982,8 @@ class MainActivity : Activity() {
             if (col != null) {
                 val old = col.findViewWithTag<View>("statusTv")
                 if (old != null) col.removeView(old)
-                if (Fila.naTv) col.addView(statusTv(), 2, lp(-2, -2).apply { topMargin = d(10) })
+                val ap = col.findViewWithTag<View>("inicioPilulas")
+                if (Fila.naTv && ap != null) col.addView(statusTv(), col.indexOfChild(ap) + 1, lp(-2, -2).apply { topMargin = d(10) })
             }
         }
     }
@@ -992,7 +1009,7 @@ class MainActivity : Activity() {
     private fun abrePlayer() {
         if (player != null) { pintaPlayer(player!!); return }
         val p = FrameLayout(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#5B21B6"), BG, BG))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#1E3A8A"), BG, BG))
             isClickable = true
         }
         val tudo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1094,7 +1111,7 @@ class MainActivity : Activity() {
     }
 
     private var pCorId = ""
-    private var pCor = Color.parseColor("#5B21B6")
+    private var pCor = Color.parseColor("#1E3A8A")
     private fun pintaPlayer(p: View) {
         val f = Fila.atual ?: return
         p.findViewWithTag<TextView>("origem").text = Fila.origem
@@ -1217,7 +1234,7 @@ class MainActivity : Activity() {
                 if (c.inscritos.isNotBlank()) tx.addView(txt(c.inscritos + " no YouTube", 12f, SOFT).apply { setPadding(0, d(3), 0, 0) })
                 ln.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
                 val seg = txt("", 13f, INK, true).apply { setPadding(d(16), d(7), d(16), d(7)) }
-                fun pintaSeg() { val s = Store.segue(principal); seg.text = if (s) "Seguindo" else "Seguir"; seg.background = redondo(if (s) Color.argb(40, 192, 132, 252) else Color.TRANSPARENT, 99, 1, if (s) ACC else Color.parseColor("#888888")); seg.setTextColor(if (s) ACC else INK) }
+                fun pintaSeg() { val s = Store.segue(principal); seg.text = if (s) "Seguindo" else "Seguir"; seg.background = redondo(if (s) Color.argb(40, 90, 169, 255) else Color.TRANSPARENT, 99, 1, if (s) ACC else Color.parseColor("#888888")); seg.setTextColor(if (s) ACC else INK) }
                 pintaSeg()
                 toque(seg) { val s = Store.alternaSeguir(principal); pintaSeg(); aviso(if (s) "Seguindo $principal: aparece no Início" else "Deixou de seguir $principal") }
                 ln.addView(seg)
@@ -1624,7 +1641,7 @@ class MainActivity : Activity() {
     private fun montaPainelUpdate(): LinearLayout {
         val p = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = redondo(Color.parseColor("#1E1530"), 18, 1, Color.parseColor("#5B3A99"))
+            background = redondo(Color.parseColor("#141B2B"), 18, 1, Color.parseColor("#24375E"))
             setPadding(d(16), d(14), d(16), d(14)); elevation = d(12).toFloat()
             isClickable = true
         }

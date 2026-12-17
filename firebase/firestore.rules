@@ -28,6 +28,13 @@ service cloud.firestore {
       allow read, write: if admin();
     }
 
+    // configuração do app (versão mínima): qualquer um lê, até sem login; só o dono muda
+    match /config/{id} {
+      allow get: if true;
+      allow list: if admin();
+      allow write: if admin();
+    }
+
     // aviso do dono para todo mundo (escrito pelo SB Painel)
     match /avisos/{id} {
       allow read: if logado();

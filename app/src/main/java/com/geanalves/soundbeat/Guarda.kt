@@ -26,12 +26,14 @@ object Guarda {
     fun init(c: Context) { ctx = c.applicationContext }
 
     const val maisTocadas = "mais-tocadas"
+    const val SAMBA_PAGODE = "samba e pagode 2026 top 100"
     const val CLIPES = "clipes mais vistos brasil 2026"
     /** de qual playlist do YouTube vem cada lista pronta (os donos delas vão trocando as músicas, e o app acompanha) */
     private val FONTES: Map<String, String> = mapOf(
         "piseiro 2026 atualizado" to "PLJn4hP4ODKFxQhyzWIGZP0P_MqUj9z-Jh", "Piseiro músicas" to "PLJn4hP4ODKFxQhyzWIGZP0P_MqUj9z-Jh",
         "forró e piseiro 2026" to "PLz5qkjG8i6lP0xvJNUF_F1NGcNjmyEQ6Z", "Forró músicas" to "PLz5qkjG8i6lP0xvJNUF_F1NGcNjmyEQ6Z",
         "músicas pra festa animada" to "PLDUAx1zZF7lsoEN3g3M4XcSDksp5sABx3",
+        SAMBA_PAGODE to "PL0ao6cotJFFU34ZCy3XJBAJNPsZdGbb5F",
         "modão sertanejo raiz" to "PLMjwKxlkmGEeGcEuqZBy08pgkc6JuFXHA",
         "pagode 2026" to "PL3oW2tjiIxvT3pWYtbOAE5lao7otzWA_f", "Pagode músicas" to "PL_Q15fKxrBb5pckIW2RHwZbgf-FwRiCWr",
         "funk 2026" to "PLqZFrP0DLButpDis09hFSFkpA9JmvSPgI", "Funk músicas" to "PLqZFrP0DLButpDis09hFSFkpA9JmvSPgI",
@@ -56,7 +58,7 @@ object Guarda {
         "Funk" to "funk 2026")
     val ESTILOS = listOf("Piseiro", "Sertanejo", "Funk", "Pagode", "Forró", "Arrocha", "Gospel", "Rap", "Eletrônica", "Brega", "Reggae", "Rock")
     /** todas as listas que o app já traz prontas */
-    val PRONTAS: List<String> get() = INICIO.map { it.second } + maisTocadas + CLIPES + ESTILOS.map { "$it músicas" }
+    val PRONTAS: List<String> get() = INICIO.map { it.second } + SAMBA_PAGODE + maisTocadas + CLIPES + ESTILOS.map { "$it músicas" }
 
     private fun pasta() = File(ctx.filesDir, "listas").apply { mkdirs() }
     private fun arquivo(q: String) = File(pasta(), java.util.UUID.nameUUIDFromBytes(q.toByteArray()).toString() + ".json")

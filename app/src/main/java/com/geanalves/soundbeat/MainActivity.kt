@@ -586,6 +586,10 @@ class MainActivity : Activity() {
             FrameLayout(this).apply { background = Lima.degrade(0f, GradientDrawable.Orientation.TL_BR); addView(txt("♥", 22f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) }
         }) { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8")) }
         Store.playlists().filter { Store.musicasDa(it).isNotEmpty() }.take(3).forEach { n -> atalhos += Atalho(n, { mosaico(n) }) { abrePlaylist(n) } }
+        // playlist pronta com as 15 músicas já escolhidas (a capa é a da primeira música)
+        atalhos += Atalho(Prontas.SAMBA_PAGODE_NOME, {
+            ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = degrade(Color.parseColor("#A3E635"), Color.parseColor("#365314"), 0); Img.carrega(this, Prontas.SAMBA_PAGODE[0].capa) }
+        }) { abreLista(Prontas.SAMBA_PAGODE_NOME, null, Prontas.SAMBA_PAGODE) }
         prontas.forEachIndexed { i, (n, q) ->
             if (atalhos.size >= 8) return@forEachIndexed
             val g = GENEROS[i % GENEROS.size]

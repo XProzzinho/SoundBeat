@@ -17,6 +17,9 @@ import kotlin.concurrent.thread
  * No arquivo vai o número da versão, do jeito que aparece no app: "1.36" ou só "36".
  * "0" (ou arquivo vazio) desliga o bloqueio.
  *
+ * O dono também escolhe a versão mínima pelo SB Painel: fica no banco, em config/app (campo versaoMinima).
+ * Vale o maior dos dois números (arquivo ou painel).
+ *
  * Proteção: se a versão instalada já é a mais nova publicada, ela nunca é bloqueada
  * (assim um número alto demais no arquivo não tranca todo mundo).
  */
@@ -57,7 +60,9 @@ object Versao {
         ultimaChecagem = agora
         val app = c.applicationContext
         thread(isDaemon = true) {
-            val min = baixa("$ARQUIVO?t=$agora")?.let { numero(it) }
+            val doArquivo = baixa("$ARQUIVO?t=$agora")?.let { numero(it) }
+            val doPainel = doPainel()
+            val min = if (doArquivo == null && doPainel == null) null else maxOf(doArquivo ?: 0, doPainel ?: 0)
             val ultima = baixa(ULTIMA, json = true)?.let {
                 try { JSONObject(it).optString("tag_name").substringAfterLast('.').filter { ch -> ch.isDigit() }.toIntOrNull() } catch (_: Exception) { null }
             }
@@ -67,6 +72,17 @@ object Versao {
             ed.apply()
             if (velha(app)) ui.post(aoFicarVelha)
         }
+    }
+
+    /** versão mínima que o dono colocou no SB Painel (lida sem login: config/app é público para leitura) */
+    private fun doPainel(): Int? {
+        val chave = BuildConfig.FIREBASE_API_KEY; val projeto = BuildConfig.FIREBASE_PROJECT_ID
+        if (chave.isBlank() || projeto.isBlank()) return null
+        val txt = baixa("https://firestore.googleapis.com/v1/projects/$projeto/databases/(default)/documents/config/app?key=$chave") ?: return null
+        return try {
+            val f = JSONObject(txt).optJSONObject("fields")?.optJSONObject("versaoMinima") ?: return 0
+            (f.optString("integerValue", "").toIntOrNull() ?: numero(f.optString("stringValue", "")))
+        } catch (_: Exception) { null }
     }
 
     private fun baixa(url: String, json: Boolean = false): String? = try {

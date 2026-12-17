@@ -190,7 +190,7 @@ class MainActivity : Activity() {
     // ================================================================ navegação
     private val NAV = listOf(
         Triple(R.drawable.nav_inicio, "Início", false), Triple(R.drawable.nav_buscar, "Buscar", false),
-        Triple(R.drawable.nav_biblioteca, "Sua Biblioteca", false), Triple(R.drawable.nav_logo, "SoundBeat", true),
+        Triple(R.drawable.nav_biblioteca, "Sua Biblioteca", false), Triple(R.drawable.nav_logo, "SoundBeat", false),
         Triple(R.drawable.nav_criar, "Criar", false))
 
     private fun montaNav() {
@@ -230,8 +230,9 @@ class MainActivity : Activity() {
         janelaPl = JanelaPlaylist(this, root, musica, primeira != null,
             criou = { n -> if (aba == 2 && pilha.isEmpty()) mostraAba(2) },
             adicionarMusicas = { n ->
-                while (pilha.isNotEmpty()) fechaTela(); mostraAba(1)
-                aviso("Busque uma música e toque no ⋮ › Pôr na playlist “$n”")
+                while (pilha.isNotEmpty()) fechaTela()
+                if (aba != 2) mostraAba(2)
+                abrePlaylist(n); abreAdicionar(n)
             },
             fechou = { janelaPl = null }).also { it.mostra() }
     }
@@ -244,11 +245,97 @@ class MainActivity : Activity() {
         }.show()
     }
 
-    private fun abrePlaylist(n: String) {
+    private fun abrePlaylist(n: String, anima: Boolean = true) {
         val l = Store.musicasDa(n)
         val k = JanelaPlaylist.CORES[Store.corDa(n).coerceIn(0, JanelaPlaylist.CORES.size - 1)]
-        abreLista(n, null, l, Triple(n, k.second, k.third))
-        if (l.isEmpty()) aviso("Playlist vazia: use o ⋮ de uma música › Pôr na playlist")
+        abreLista(n, null, l, Triple(n, k.second, k.third), playlist = n, anima = anima)
+    }
+
+    // ================================================================ ADICIONAR MÚSICAS NA PLAYLIST
+    /** busca no YouTube e põe na playlist com um toque no ＋ (vira ✓; tocar no ✓ tira de novo) */
+    private fun abreAdicionar(n: String) {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG); setPadding(d(16), d(12), d(16), 0); tag = "pl+:$n" }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(txt("‹", 34f, INK).apply { setPadding(d(4), 0, d(14), d(4)); toque(this) { fechaTela() } })
+        val tt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tt.addView(txt("Adicionar músicas", 20f, INK, true)); tt.addView(txt("na playlist “$n”", 13f, SOFT))
+        top.addView(tt, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(txt("Pronto", 14f, Color.WHITE, true).apply { background = Lima.degrade(d(99).toFloat()); setPadding(d(16), d(9), d(16), d(9)); toque(this) { fechaTela() } })
+        col.addView(top)
+        val campo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = redondo(CARD, 12, 1, Color.parseColor("#2B3A5C")); setPadding(d(12), 0, d(8), 0) }
+        campo.addView(txt("⌕", 22f, ACC))
+        val et = EditText(this).apply {
+            hint = "Buscar música ou artista"; setHintTextColor(SOFT); setTextColor(INK)
+            background = null; textSize = 16f; isSingleLine = true; imeOptions = EditorInfo.IME_ACTION_SEARCH; setPadding(d(8), d(12), d(4), d(12))
+        }
+        campo.addView(et, LinearLayout.LayoutParams(0, -2, 1f))
+        col.addView(campo, lp(-1, -2).apply { topMargin = d(14) })
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val corpo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, d(6), 0, d(100)) }
+        sv.addView(corpo)
+        col.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        fun linha(f: Yt.Found): View {
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(6), 0, d(6)) }
+            r.addView(capaView(f.capa, 6), lp(d(52), d(52)))
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(12), 0, d(8), 0) }
+            t.addView(txt(f.musica, 15f, INK, true)); t.addView(txt(listOf(f.artista, if (f.durMs > 0) fmt(f.durMs) else "").filter { it.isNotBlank() }.joinToString(" · "), 12f, SOFT))
+            r.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+            val bt = txt("", 20f, Color.WHITE, true).apply { gravity = Gravity.CENTER }
+            fun pinta() {
+                val tem = Store.musicasDa(n).any { it.id == f.id }
+                bt.text = if (tem) "✓" else "＋"
+                bt.background = if (tem) Lima.degrade(d(99).toFloat()) else redondo(Color.TRANSPARENT, 99, 2, Color.parseColor("#5A6B8C"))
+            }
+            pinta()
+            r.addView(bt, lp(d(38), d(38)))
+            val acao = {
+                if (Store.musicasDa(n).any { it.id == f.id }) { Store.tiraDaPlaylist(n, f.id); aviso("Tirada de “$n”") }
+                else { Store.poeNaPlaylist(n, f); aviso("Adicionada em “$n”") }
+                pinta()
+            }
+            toque(bt, acao); toque(r, acao)
+            return r
+        }
+        fun sugestoes() {
+            corpo.removeAllViews()
+            val ja = Store.musicasDa(n).map { it.id }.toSet()
+            val sug = (Store.recentes() + Store.curtidas()).distinctBy { it.id }.filter { it.id !in ja }.take(20)
+            if (sug.isEmpty()) {
+                corpo.addView(txt("Busque uma música ou artista ali em cima e toque no ＋ pra pôr na playlist.", 14f, SOFT, linhas = 4).apply { setPadding(0, d(18), 0, 0) })
+                return
+            }
+            corpo.addView(titulo("Sugestões pra você"))
+            sug.forEach { corpo.addView(linha(it)) }
+        }
+        var seq = 0
+        fun busca() {
+            val q = et.text.toString().trim(); if (q.isEmpty()) { sugestoes(); return }
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(et.windowToken, 0)
+            val my = ++seq
+            corpo.removeAllViews(); corpo.addView(txt("Procurando “$q”…", 14f, SOFT).apply { setPadding(0, d(16), 0, 0) })
+            thread {
+                val p = try { Yt.busca(q) } catch (_: Exception) { null }
+                ui.post {
+                    if (my != seq) return@post
+                    corpo.removeAllViews()
+                    when {
+                        p == null -> corpo.addView(txt("Sem internet. Tenta de novo.", 14f, SOFT).apply { setPadding(0, d(16), 0, 0) })
+                        p.list.isEmpty() -> corpo.addView(txt("Nada encontrado pra “$q”.", 14f, SOFT).apply { setPadding(0, d(16), 0, 0) })
+                        else -> p.list.forEach { corpo.addView(linha(it)) }
+                    }
+                }
+            }
+        }
+        et.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEARCH) { busca(); true } else false }
+        et.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, e: Int) {}
+            override fun onTextChanged(a: CharSequence?, b: Int, c: Int, e: Int) {}
+            override fun afterTextChanged(a: Editable?) { if (a.isNullOrBlank()) { seq++; sugestoes() } }
+        })
+        sugestoes()
+        abreTela(col)
+        et.requestFocus()
     }
 
     // ================================================================ SOUNDBEAT (logo)
@@ -280,13 +367,23 @@ class MainActivity : Activity() {
         return sv
     }
 
-    private fun abreTela(v: View) {
+    private fun abreTela(v: View, anima: Boolean = true) {
         pilha += v
         pages.addView(v, FrameLayout.LayoutParams(-1, -1))
+        if (!anima) return
         v.translationX = d(40).toFloat(); v.alpha = 0f
         v.animate().translationX(0f).alpha(1f).setDuration(200).start()
     }
-    private fun fechaTela() { val v = pilha.removeAt(pilha.size - 1); pages.removeView(v) }
+    private fun fechaTela() {
+        val v = pilha.removeAt(pilha.size - 1); pages.removeView(v)
+        // saiu de "Adicionar músicas": mostra a playlist de novo já com as músicas novas
+        val t = v.tag as? String
+        if (t != null && t.startsWith("pl+:")) {
+            val n = t.removePrefix("pl+:")
+            if (pilha.isNotEmpty() && pilha.last().tag == "pl:$n") { pages.removeView(pilha.removeAt(pilha.size - 1)); abrePlaylist(n, anima = false) }
+        }
+        if (pilha.isEmpty() && aba == 2) mostraAba(2)
+    }
 
     // ================================================================ INÍCIO
     private fun saudacao(): String {
@@ -702,11 +799,12 @@ class MainActivity : Activity() {
     }
 
     // ================================================================ LISTA (playlist / mix / artista)
-    private fun abreLista(nome: String, busca: String?, pronta: List<Yt.Found>?, cor: Triple<String, String, String>? = null) {
+    private fun abreLista(nome: String, busca: String?, pronta: List<Yt.Found>?, cor: Triple<String, String, String>? = null,
+                          playlist: String? = null, anima: Boolean = true) {
         val musicas = ArrayList<Yt.Found>()
         var prox: String? = null
         var carregando = false
-        val sv = ScrollView(this).apply { setBackgroundColor(BG); isVerticalScrollBarEnabled = false }
+        val sv = ScrollView(this).apply { setBackgroundColor(BG); isVerticalScrollBarEnabled = false; if (playlist != null) tag = "pl:$playlist" }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(12), d(16), d(100)) }
         sv.addView(col)
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -726,6 +824,17 @@ class MainActivity : Activity() {
         val shuf = txt("⤨  Aleatório", 14f, INK, true).apply { setPadding(d(16), d(10), d(16), d(10)); background = redondo(CHIP, 99) }
         bts.addView(shuf); bts.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)); bts.addView(play, lp(d(58), d(58)))
         col.addView(bts, lp(-1, -2).apply { topMargin = d(12); bottomMargin = d(8) })
+        if (playlist != null) {
+            // botão grande de pôr músicas nesta playlist
+            val add = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = redondo(CARD, 12, 1, Color.parseColor("#2B3A5C")); setPadding(d(12), d(10), d(12), d(10)) }
+            add.addView(txt("＋", 22f, Color.WHITE, true).apply { gravity = Gravity.CENTER; background = Lima.degrade(d(8).toFloat()) }, lp(d(44), d(44)))
+            val at = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(12), 0, 0, 0) }
+            at.addView(txt("Adicionar músicas", 15f, INK, true)); at.addView(txt("Busque e toque no ＋", 12f, SOFT))
+            add.addView(at, LinearLayout.LayoutParams(0, -2, 1f))
+            toque(add) { abreAdicionar(playlist) }
+            col.addView(add, lp(-1, -2).apply { topMargin = d(6); bottomMargin = d(10) })
+            if (pronta.isNullOrEmpty()) col.addView(txt("Sua playlist ainda está vazia. Toque em Adicionar músicas pra começar.", 14f, SOFT, linhas = 3).apply { gravity = Gravity.CENTER; setPadding(d(10), d(24), d(10), 0) })
+        }
         toque(play) { if (musicas.isNotEmpty()) { Fila.aleatorio = false; Fila.toca(musicas, 0, nome); abrePlayer() } }
         toque(shuf) { if (musicas.isNotEmpty()) { Fila.aleatorio = true; Fila.toca(musicas, (musicas.indices).random(), nome); abrePlayer() } }
         val itens = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -737,7 +846,17 @@ class MainActivity : Activity() {
             val novas = l.filter { n -> musicas.none { it.id == n.id } }
             val ini = musicas.size
             musicas += novas
-            novas.forEachIndexed { k, f -> itens.addView(linhaMusica(f) { Fila.toca(musicas, ini + k, nome); abrePlayer() }) }
+            novas.forEachIndexed { k, f ->
+                val r = linhaMusica(f) { Fila.toca(musicas, ini + k, nome); abrePlayer() }
+                if (playlist != null) r.setOnLongClickListener {
+                    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(f.musica)
+                        .setItems(arrayOf("✕  Tirar da playlist", "⋮  Mais opções")) { _, w ->
+                            if (w == 0) { Store.tiraDaPlaylist(playlist, f.id); musicas.removeAll { it.id == f.id }; itens.removeView(r); info.text = "${musicas.size} músicas"; aviso("Tirada de “$playlist”") }
+                            else menuMusica(f)
+                        }.show(); true
+                }
+                itens.addView(r)
+            }
             info.text = "${musicas.size} músicas"
             if (cor == null && ini == 0) musicas.firstOrNull()?.let { Img.carrega(capaImg, it.capa) }
         }
@@ -760,7 +879,7 @@ class MainActivity : Activity() {
         sv.viewTreeObserver.addOnScrollChangedListener {
             if (sv.getChildAt(0).bottom - (sv.height + sv.scrollY) < d(600)) carrega()
         }
-        abreTela(sv)
+        abreTela(sv, anima)
     }
 
     private fun linhaMusica(f: Yt.Found, aoTocar: () -> Unit): View {
@@ -906,40 +1025,110 @@ class MainActivity : Activity() {
     }
 
     // ================================================================ BIBLIOTECA
+    private var filtroBib = 0   // 0 tudo, 1 playlists, 2 artistas
+
     private fun telaBiblioteca(): View {
-        val sv = ScrollView(this)
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(22), d(16), d(100)) }
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(22), d(16), d(110)) }
         sv.addView(col)
-        col.addView(txt("Sua Biblioteca", 23f, INK, true).apply { setPadding(0, 0, 0, d(12)) })
-        fun item(icone: View, nome: String, sub: String, f: () -> Unit) {
-            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(8), 0, d(8)) }
-            r.addView(icone, lp(d(64), d(64)))
-            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(14), 0, 0, 0) }
-            t.addView(txt(nome, 16f, INK, true)); t.addView(txt(sub, 12f, SOFT))
-            r.addView(t); toque(r, f); col.addView(r)
+
+        // topo: título e botão de criar
+        val topo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        topo.addView(txt("Sua Biblioteca", 23f, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
+        topo.addView(txt("＋", 22f, Color.WHITE, true).apply { gravity = Gravity.CENTER; background = Lima.degrade(d(99).toFloat()); toque(this) { criaPlaylist(null) } }, lp(d(40), d(40)))
+        col.addView(topo)
+
+        // filtros
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, d(14), 0, d(6)) }
+        listOf("Tudo", "Playlists", "Artistas").forEachIndexed { i, nome ->
+            val on = i == filtroBib
+            chips.addView(txt(nome, 13f, if (on) Color.WHITE else INK, true).apply {
+                background = if (on) Lima.degrade(d(99).toFloat()) else redondo(CHIP, 99, 1, Color.parseColor("#2B3A5C"))
+                setPadding(d(16), d(8), d(16), d(8)); toque(this) { filtroBib = i; mostraAba(2) }
+            }, lp(-2, -2).apply { rightMargin = d(8) })
         }
-        val cur = Store.curtidas(); val rec = Store.recentes()
-        item(FrameLayout(this).apply { background = degrade(ROXO, AZUL, 8); addView(txt("♥", 28f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) },
-            "Músicas curtidas", "Playlist · ${cur.size} músicas") { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8")) }
-        item(FrameLayout(this).apply { background = redondo(CHIP, 8); addView(txt("🕘", 26f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) },
-            "Tocadas recentemente", "${rec.size} músicas") { abreLista("Tocadas recentemente", null, Store.recentes()) }
-        Store.playlists().forEach { n ->
-            val q = Store.musicasDa(n)
-            item(mosaico(n), n, "Playlist · ${q.size} músicas") { abrePlaylist(n) }
-            col.getChildAt(col.childCount - 1).setOnLongClickListener {
-                AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Apagar “$n”?")
-                    .setPositiveButton("Apagar") { _, _ -> Store.apagaPlaylist(n); mostraAba(2) }.setNegativeButton("Não", null).show(); true
+        col.addView(chips)
+
+        val cur = Store.curtidas(); val rec = Store.recentes(); val pls = Store.playlists()
+        val mostraPl = filtroBib != 2; val mostraArt = filtroBib != 1
+
+        if (mostraPl) {
+            // cartão grande das curtidas, em azul degradê
+            val hero = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(18), d(18), d(16), d(18))
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#0B1A4A"), Color.parseColor("#1440A8"), Color.parseColor("#38BDF8"))).apply { cornerRadius = d(16).toFloat() }
+            }
+            hero.addView(txt("♥", 30f, Color.WHITE).apply { gravity = Gravity.CENTER; background = redondo(Color.argb(50, 255, 255, 255), 12) }, lp(d(60), d(60)))
+            val ht = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(14), 0, d(8), 0) }
+            ht.addView(txt("Músicas curtidas", 18f, Color.WHITE, true)); ht.addView(txt("${cur.size} músicas", 13f, Color.parseColor("#C7D7FA")))
+            hero.addView(ht, LinearLayout.LayoutParams(0, -2, 1f))
+            hero.addView(txt("▶", 20f, Color.parseColor("#1440A8"), true).apply {
+                gravity = Gravity.CENTER; background = redondo(Color.WHITE, 99)
+                toque(this) { val l = Store.curtidas(); if (l.isNotEmpty()) { Fila.aleatorio = false; Fila.toca(l, 0, "Músicas curtidas"); abrePlayer() } else aviso("Você ainda não curtiu músicas") }
+            }, lp(d(46), d(46)))
+            toque(hero) { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8")) }
+            col.addView(hero, lp(-1, -2).apply { topMargin = d(10) })
+
+            // grade de 2 colunas: recentes, playlists e "nova playlist"
+            col.addView(titulo("Suas playlists"))
+            val cards = ArrayList<View>()
+            fun cartao(capa: View, nome: String, sub: String, abre: () -> Unit, longo: (() -> Unit)? = null): View {
+                val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = redondo(CARD, 14); setPadding(d(10), d(10), d(10), d(12)) }
+                val fr = FrameLayout(this); fr.addView(capa, FrameLayout.LayoutParams(-1, -1))
+                c.addView(fr, lp(-1, 0).apply { height = ((resources.displayMetrics.widthPixels - d(32) - d(12)) / 2) - d(20) })
+                c.addView(txt(nome, 14f, INK, true).apply { setPadding(d(2), d(10), 0, 0) })
+                c.addView(txt(sub, 12f, SOFT).apply { setPadding(d(2), d(2), 0, 0) })
+                toque(c, abre)
+                if (longo != null) c.setOnLongClickListener { longo(); true }
+                return c
+            }
+            cards += cartao(FrameLayout(this).apply { background = redondo(CHIP, 10); arredonda(this, 10)
+                    if (rec.isNotEmpty()) addView(capaView(rec[0].capa, 10), FrameLayout.LayoutParams(-1, -1))
+                    addView(txt("🕘", 22f, Color.WHITE).apply { gravity = Gravity.CENTER; background = redondo(Color.argb(150, 11, 26, 74), 99) }, FrameLayout.LayoutParams(d(42), d(42), Gravity.CENTER)) },
+                "Tocadas recentemente", "${rec.size} músicas", { abreLista("Tocadas recentemente", null, Store.recentes()) })
+            pls.forEach { n ->
+                val q = Store.musicasDa(n)
+                cards += cartao(FrameLayout(this).apply { arredonda(this, 10); addView(mosaico(n), FrameLayout.LayoutParams(-1, -1)) },
+                    n, "Playlist · ${q.size} músicas", { abrePlaylist(n) }) {
+                    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(n)
+                        .setItems(arrayOf("＋  Adicionar músicas", "▶  Tocar", "✕  Apagar playlist")) { _, w ->
+                            when (w) {
+                                0 -> { abrePlaylist(n); abreAdicionar(n) }
+                                1 -> { val l = Store.musicasDa(n); if (l.isNotEmpty()) { Fila.toca(l, 0, n); abrePlayer() } else aviso("Playlist vazia") }
+                                2 -> AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Apagar “$n”?")
+                                    .setPositiveButton("Apagar") { _, _ -> Store.apagaPlaylist(n); mostraAba(2) }.setNegativeButton("Não", null).show()
+                            }
+                        }.show()
+                }
+            }
+            cards += cartao(FrameLayout(this).apply { background = redondo(Color.TRANSPARENT, 10, 2, Color.parseColor("#2B3A5C"))
+                    addView(txt("＋", 34f, ACC, true).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) },
+                "Nova playlist", "Junte suas músicas", { criaPlaylist(null) })
+            var row: LinearLayout? = null
+            cards.forEachIndexed { i, v ->
+                if (i % 2 == 0) { row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }; col.addView(row, lp(-1, -2).apply { bottomMargin = d(12) }) }
+                row!!.addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i % 2 == 0) rightMargin = d(12) })
+            }
+            if (cards.size % 2 == 1) row!!.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        }
+
+        val fav = Store.artistasFavoritos()
+        if (mostraArt) {
+            col.addView(titulo("Artistas que você ouve"))
+            if (fav.isEmpty()) col.addView(txt("Os artistas que você mais ouve e segue aparecem aqui.", 13f, SOFT, linhas = 3))
+            else {
+                val fila = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                fav.forEach { a ->
+                    val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, 0, d(14), 0) }
+                    val cap = capaView(null, 48); capaDaBusca("$a músicas", cap)
+                    c.addView(cap, lp(d(96), d(96)))
+                    c.addView(txt(a, 13f, INK, true).apply { gravity = Gravity.CENTER; setPadding(0, d(8), 0, 0) }, lp(d(96), -2))
+                    toque(c) { abreLista(a, "$a músicas", null) }
+                    fila.addView(c)
+                }
+                col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(fila) })
             }
         }
-        item(FrameLayout(this).apply { background = redondo(CHIP, 8); addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.nav_criar); setPadding(d(18), d(18), d(18), d(18)) }, FrameLayout.LayoutParams(-1, -1)) },
-            "Criar playlist", "Junte suas músicas") { criaPlaylist(null) }
-        val fav = Store.artistasFavoritos()
-        if (fav.isNotEmpty()) {
-            col.addView(titulo("Artistas que você ouve"))
-            fav.forEach { a -> val cap = capaView(null, 32); capaDaBusca("$a músicas", cap); item(cap, a, "Artista") { abreLista(a, "$a músicas", null) } }
-        }
-        col.addView(titulo("Tocar no BeatTV"))
-        col.addView(txt("Toque no botão de transmitir (no canto de cima do Início ou no player) pra mandar a música pras TVs. Precisa do BeatPlay instalado neste celular e do BeatTV aberto na TV.", 13f, SOFT, linhas = 6))
         return sv
     }
 

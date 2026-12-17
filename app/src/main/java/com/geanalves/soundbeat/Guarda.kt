@@ -44,7 +44,7 @@ object Guarda {
         "Reggae músicas" to "PLB8HqqmpyIBcAHYt_w15AprSLViIGrToO",
         "Rock músicas" to "PL_Q15fKxrBb7wo5SRxHbhk6ZL6zMYh5tH",
         // "Top 100 vídeos de música — Brasil", a lista oficial do YouTube
-        maisTocadas to "PL4fGSI1pDJn4Gs2meaJRo9O8PNYvhjHIg", CLIPES to "PL4fGSI1pDJn4Gs2meaJRo9O8PNYvhjHIg")
+        CLIPES to "PL4fGSI1pDJn4Gs2meaJRo9O8PNYvhjHIg")
     /** as prontas do Início (nome e o que busca) */
     val INICIO = listOf(
         "Top 100 Brasil" to Yt.TOP_100_BRASIL,
@@ -84,13 +84,14 @@ object Guarda {
     /** busca na internet e guarda; [primeiras] recebe logo as que já vieram. Estoura se não tiver internet */
     fun busca(q: String, primeiras: (List<Yt.Found>) -> Unit = {}): Lista {
         var p = when {
+            q == maisTocadas -> Yt.Page(Yt.maisTocadasBrasil(), null)
             q in FONTES -> {
                 var l = Yt.playlist(FONTES.getValue(q))
                 // o YouTube às vezes responde a página sem as músicas: tenta mais uma vez
                 if (l.size < 10) { Thread.sleep(1500); l = Yt.playlist(FONTES.getValue(q)) }
                 // a playlist saiu do ar? fica com a que já está guardada; sem nenhuma, faz uma busca comum
                 if (l.size < 10) le(q)?.let { return Lista(it.musicas, it.prox, System.currentTimeMillis()).also { n -> memoria[q] = n } }
-                if (l.size >= 10) Yt.Page(l, null) else if (q == maisTocadas) Yt.Page(Yt.maisTocadasBrasil(), null) else Yt.busca(q)
+                if (l.size >= 10) Yt.Page(l, null) else Yt.busca(q)
             }
             else -> Yt.busca(q)
         }

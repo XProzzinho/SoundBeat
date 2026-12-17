@@ -97,6 +97,42 @@ class MainActivity : Activity() {
         ui.post(relogio)
         // online e tempo de uso para o painel do dono
         Conta.ligaSinal()
+        // playlists e curtidas na nuvem (volta tudo se trocar de celular)
+        Nuvem.aoBaixar = { seguro { if (aba == 2 && pilha.isEmpty()) mostraAba(2); aviso("Suas playlists e curtidas foram recuperadas da sua conta") } }
+        thread { try { Nuvem.sincroniza() } catch (_: Exception) {} }
+        try { Equalizador.aplica() } catch (_: Throwable) {}
+        Widget.atualiza(this)
+    }
+
+    // ================================================================ AVISO DO DONO
+    private var ultimaChecagemAviso = 0L
+    /** o dono escreveu um aviso no SB Painel: mostra uma vez */
+    private fun checaAviso() {
+        if (!Conta.ligado || !Conta.logado || System.currentTimeMillis() - ultimaChecagemAviso < 10 * 60_000L) return
+        ultimaChecagemAviso = System.currentTimeMillis()
+        thread {
+            val (cod, doc) = Conta.leDoc("avisos/geral")
+            if (cod != 200) return@thread
+            val texto = Conta.texto(doc, "texto").trim(); val versao = Conta.numero(doc, "versao")
+            if (texto.isEmpty() || versao <= Store.ultimoAviso) return@thread
+            ui.post { seguro { mostraAviso(texto, versao) } }
+        }
+    }
+    private fun mostraAviso(texto: String, versao: Long) {
+        if (isFinishing) return
+        val fundo = FrameLayout(this).apply { setBackgroundColor(Color.argb(170, 0, 0, 0)); isClickable = true }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(d(22), d(22), d(22), d(18))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#0B1A4A"), Color.parseColor("#1440A8"))).apply { cornerRadius = d(20).toFloat() }
+        }
+        card.addView(Lima.etiqueta(this, "Aviso do SoundBeat", Color.parseColor("#9CC8FF"), 12f))
+        card.addView(txt(texto, 17f, Color.WHITE, true, 12).apply { setPadding(0, d(12), 0, d(18)); setLineSpacing(0f, 1.15f) })
+        card.addView(txt("Entendi", 15f, Color.parseColor("#1440A8"), true).apply {
+            gravity = Gravity.CENTER; background = redondo(Color.WHITE, 99); setPadding(0, d(12), 0, d(12))
+            toque(this) { Store.ultimoAviso = versao; root.removeView(fundo) }
+        }, lp(-1, -2))
+        fundo.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { leftMargin = d(26); rightMargin = d(26) })
+        root.addView(fundo, FrameLayout.LayoutParams(-1, -1))
     }
 
     private var montou = false
@@ -110,6 +146,7 @@ class MainActivity : Activity() {
         }
         Conta.aberto = true
         checaConta()
+        checaAviso()
         Updater.listener = { seguro { avisoAtualizacao() } }
         Updater.continuaDepoisDaPermissao(this)
         Updater.check(this, autoDownload = true)
@@ -362,6 +399,15 @@ class MainActivity : Activity() {
         }
         cartao("Seu nome", Store.nome.ifBlank { "Não colocado" }, "Mudar") { perguntaNome() }
         cartao("Playlists", "${Store.playlists().size} criadas · ${Store.curtidas().size} curtidas", "Criar") { criaPlaylist(null) }
+        val r7 = Store.resumo(7)
+        cartao("Sua retrospectiva", if (r7.minutos > 0) "Você ouviu ${tempoTxt(r7.minutos)} nos últimos 7 dias" else "Veja o que você mais ouviu na semana e no mês", "Ver") { abreRetrospectiva() }
+        cartao("Equalizador", if (Equalizador.ligado) "Ligado · " + (Equalizador.MODOS.getOrNull(Equalizador.modo)?.first ?: "Do seu jeito") else "Mais grave, mais voz, modos Festa, Fone e Carro", "Abrir") { abreEqualizador() }
+        cartao("Continuar tocando sozinho", if (Store.continuarSozinho) "Ligado: quando a lista acaba, toca músicas parecidas" else "Desligado: para quando a lista acaba",
+            if (Store.continuarSozinho) "Desligar" else "Ligar") { Store.continuarSozinho = !Store.continuarSozinho; mostraAba(3) }
+        if (Conta.ligado && Conta.logado) cartao("Salvo na sua conta",
+            "Playlists, curtidas e artistas ficam na nuvem: trocou de celular, é só entrar com o mesmo e-mail" + if (Nuvem.ultimaVez > 0) "\nÚltima vez: " + java.text.SimpleDateFormat("dd/MM 'às' HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(Nuvem.ultimaVez)) else "",
+            "Salvar") { aviso("Salvando…"); thread { val m = Nuvem.sincroniza(); ui.post { seguro { aviso(m ?: "Tudo salvo na sua conta"); if (aba == 3) mostraAba(3) } } } }
+        cartao("Recebeu uma playlist?", "Coloque o código que te mandaram", "Colocar") { importaPlaylist() }
         val v = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "" }
         cartao("Atualização", "Versão $v", "Procurar") { escondeuUpdate = 0; aviso("Procurando versão nova…"); Updater.check(this, force = true, autoDownload = true) }
         return sv
@@ -527,6 +573,47 @@ class MainActivity : Activity() {
                 row.addView(c, lp(d(160), -2).apply { rightMargin = d(14) })
             }
             col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        }
+
+        // feito pra você: as que você mais ouviu e mixes dos seus artistas
+        seguro {
+            val mais = Store.maisOuvidas()
+            if (mais.size >= 3) {
+                col.addView(tituloGrande("Suas mais ouvidas"))
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                mais.forEachIndexed { i, f ->
+                    val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    val fr = FrameLayout(this)
+                    fr.addView(capaView(f.capa, 8), FrameLayout.LayoutParams(-1, -1))
+                    fr.addView(txt("${i + 1}", 26f, Color.WHITE, true).apply { setShadowLayer(d(6f), 0f, d(1f), Color.BLACK); setPadding(d(10), d(4), 0, 0) }, FrameLayout.LayoutParams(-2, -2))
+                    c.addView(fr, lp(d(140), d(140)))
+                    c.addView(txt(f.musica, 14f, INK, true).apply { setPadding(0, d(8), 0, 0) }, lp(d(140), -2))
+                    c.addView(txt(f.artista, 12f, SOFT), lp(d(140), -2))
+                    toque(c) { Fila.toca(mais, i, "Suas mais ouvidas"); abrePlayer() }
+                    c.setOnLongClickListener { menuMusica(f); true }
+                    row.addView(c, lp(d(140), -2).apply { rightMargin = d(14) })
+                }
+                col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+            }
+            if (fav.isNotEmpty()) {
+                col.addView(tituloGrande("Feito pra você"))
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                fav.take(6).forEachIndexed { i, a ->
+                    val cor = JanelaPlaylist.CORES[i % JanelaPlaylist.CORES.size]
+                    val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    val fr = FrameLayout(this).apply { background = degrade(Color.parseColor(cor.second), Color.parseColor(cor.third), 10); arredonda(this, 10) }
+                    val im = capaView(null, 99)
+                    fr.addView(im, FrameLayout.LayoutParams(d(96), d(96), Gravity.CENTER or Gravity.TOP).apply { topMargin = d(14) })
+                    fr.addView(txt("MIX", 11f, Color.WHITE, true).apply { letterSpacing = 0.12f; setPadding(d(10), d(8), 0, 0) }, FrameLayout.LayoutParams(-2, -2))
+                    fr.addView(txt(a, 15f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setShadowLayer(d(4f), 0f, d(1f), Color.BLACK) }, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = d(10) })
+                    capaDaBusca("$a músicas", im)
+                    c.addView(fr, lp(d(160), d(160)))
+                    c.addView(txt("$a e parecidos, feito com o que você ouve", 12f, SOFT, linhas = 2).apply { setPadding(0, d(8), 0, 0) }, lp(d(160), -2))
+                    toque(c) { abreLista("Mix de $a", "$a mix músicas", null, Triple(a, cor.second, cor.third)) }
+                    row.addView(c, lp(d(160), -2).apply { rightMargin = d(14) })
+                }
+                col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+            }
         }
 
         // estações de rádio: toca músicas do artista (ou do estilo) sem parar, a fila vai se completando sozinha
@@ -832,7 +919,12 @@ class MainActivity : Activity() {
             at.addView(txt("Adicionar músicas", 15f, INK, true)); at.addView(txt("Busque e toque no ＋", 12f, SOFT))
             add.addView(at, LinearLayout.LayoutParams(0, -2, 1f))
             toque(add) { abreAdicionar(playlist) }
-            col.addView(add, lp(-1, -2).apply { topMargin = d(6); bottomMargin = d(10) })
+            col.addView(add, lp(-1, -2).apply { topMargin = d(6); bottomMargin = d(8) })
+            val mais = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            fun pil(t: String, f: () -> Unit) = txt(t, 13f, INK, true).apply { gravity = Gravity.CENTER; background = redondo(CHIP, 99, 1, Color.parseColor("#2B3A5C")); setPadding(d(10), d(10), d(10), d(10)); toque(this, f) }
+            mais.addView(pil("✎  Editar") { editaPlaylist(playlist) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(8) })
+            mais.addView(pil("⇪  Compartilhar") { compartilhaPlaylist(playlist) }, LinearLayout.LayoutParams(0, -2, 1f))
+            col.addView(mais, lp(-1, -2).apply { bottomMargin = d(10) })
             if (pronta.isNullOrEmpty()) col.addView(txt("Sua playlist ainda está vazia. Toque em Adicionar músicas pra começar.", 14f, SOFT, linhas = 3).apply { gravity = Gravity.CENTER; setPadding(d(10), d(24), d(10), 0) })
         }
         toque(play) { if (musicas.isNotEmpty()) { Fila.aleatorio = false; Fila.toca(musicas, 0, nome); abrePlayer() } }
@@ -916,14 +1008,15 @@ class MainActivity : Activity() {
     private fun telaBuscar(): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(22), d(16), 0) }
         col.addView(txt("Buscar", 23f, INK, true))
-        val campo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = redondo(Color.WHITE, 10); setPadding(d(12), 0, d(8), 0) }
-        campo.addView(txt("⌕", 22f, Color.parseColor("#0F1B33")))
+        // campo de busca escuro com borda azul (igual ao resto do app)
+        val campo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = redondo(Color.parseColor("#111A2E"), 14, 1, Color.parseColor("#2F5BD3")); setPadding(d(12), 0, d(8), 0) }
+        campo.addView(txt("⌕", 22f, ACC))
         val et = EditText(this).apply {
-            hint = "O que você quer ouvir?"; setHintTextColor(Color.parseColor("#64748B")); setTextColor(Color.parseColor("#0F172A"))
+            hint = "O que você quer ouvir?"; setHintTextColor(Color.parseColor("#7D8FB8")); setTextColor(INK)
             background = null; textSize = 16f; isSingleLine = true; imeOptions = EditorInfo.IME_ACTION_SEARCH; setPadding(d(8), d(12), d(4), d(12))
         }
         campo.addView(et, LinearLayout.LayoutParams(0, -2, 1f))
-        val limpa = txt("✕", 18f, Color.parseColor("#64748B")).apply { setPadding(d(8), d(6), d(4), d(6)); visibility = View.GONE }
+        val limpa = txt("✕", 18f, Color.parseColor("#7D8FB8")).apply { setPadding(d(8), d(6), d(4), d(6)); visibility = View.GONE }
         campo.addView(limpa)
         col.addView(campo, lp(-1, -2).apply { topMargin = d(14) })
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
@@ -1024,6 +1117,280 @@ class MainActivity : Activity() {
         return col
     }
 
+    // ================================================================ EDITAR PLAYLIST
+    private fun editaPlaylist(n: String) {
+        val musicas = Store.musicasDa(n).toMutableList()
+        var nome = n; var cor = Store.corDa(n)
+        val sv = ScrollView(this).apply { setBackgroundColor(BG); isVerticalScrollBarEnabled = false; tag = "pl+:$n" }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(12), d(16), d(110)) }
+        sv.addView(col)
+        fun pinta() {
+            col.removeAllViews()
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(txt("‹", 34f, INK).apply { setPadding(d(4), 0, d(14), d(4)); toque(this) { fechaTela() } })
+            top.addView(txt("Editar playlist", 20f, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
+            top.addView(txt("Pronto", 14f, Color.WHITE, true).apply { background = Lima.degrade(d(99).toFloat()); setPadding(d(16), d(9), d(16), d(9)); toque(this) { fechaTela() } })
+            col.addView(top)
+            // capa + nome
+            val k = JanelaPlaylist.CORES[cor.coerceIn(0, JanelaPlaylist.CORES.size - 1)]
+            col.addView(blocoCor(nome, k.second, k.third, 14, 22f), lp(d(150), d(150)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = d(14) })
+            col.addView(txt("✎  Mudar o nome", 14f, ACC, true).apply {
+                gravity = Gravity.CENTER; setPadding(0, d(12), 0, d(6))
+                toque(this) {
+                    val et = EditText(this@MainActivity).apply { setText(nome); setTextColor(INK); setSelection(nome.length) }
+                    val box = FrameLayout(this@MainActivity).apply { setPadding(d(20), d(8), d(20), 0); addView(et) }
+                    AlertDialog.Builder(this@MainActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Nome da playlist").setView(box)
+                        .setPositiveButton("Salvar") { _, _ ->
+                            val novo = et.text.toString().trim()
+                            if (Store.renomeiaPlaylist(nome, novo)) { pilha.getOrNull(pilha.size - 2)?.takeIf { it.tag == "pl:$nome" }?.tag = "pl:$novo"; nome = novo; sv.tag = "pl+:$novo"; pinta() } else if (novo != nome) aviso("Já existe uma playlist com esse nome")
+                        }.setNegativeButton("Cancelar", null).show()
+                }
+            }, lp(-1, -2))
+            // cores
+            col.addView(titulo("Cor da capa"))
+            val cores = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            JanelaPlaylist.CORES.forEachIndexed { i, c ->
+                cores.addView(View(this).apply {
+                    background = degrade(Color.parseColor(c.second), Color.parseColor(c.third), 99).apply { if (i == cor) setStroke(d(3), Color.WHITE) }
+                    toque(this) { cor = i; Store.poeCor(nome, i); pinta() }
+                }, lp(d(40), d(40)).apply { rightMargin = d(12) })
+            }
+            col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(cores) })
+            // músicas: subir, descer, tirar
+            col.addView(titulo("Músicas (${musicas.size})"))
+            if (musicas.isEmpty()) col.addView(txt("Nenhuma música ainda.", 13f, SOFT))
+            musicas.forEachIndexed { i, f ->
+                val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(6), 0, d(6)) }
+                r.addView(capaView(f.capa, 6), lp(d(46), d(46)))
+                val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(10), 0, d(4), 0) }
+                t.addView(txt(f.musica, 14f, INK, true)); t.addView(txt(f.artista, 12f, SOFT))
+                r.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+                fun bt(s: String, ativo: Boolean, a: () -> Unit) = txt(s, 17f, if (ativo) INK else Color.parseColor("#3A3A3A"), true).apply {
+                    gravity = Gravity.CENTER; if (ativo) toque(this) { a(); Store.ordenaPlaylist(nome, musicas); pinta() }
+                }
+                r.addView(bt("↑", i > 0) { musicas.add(i - 1, musicas.removeAt(i)) }, lp(d(36), d(40)))
+                r.addView(bt("↓", i < musicas.size - 1) { musicas.add(i + 1, musicas.removeAt(i)) }, lp(d(36), d(40)))
+                r.addView(bt("✕", true) { musicas.removeAt(i) }.apply { setTextColor(Color.parseColor("#FB7185")) }, lp(d(36), d(40)))
+                col.addView(r)
+            }
+        }
+        pinta()
+        abreTela(sv)
+    }
+
+    // ================================================================ COMPARTILHAR / IMPORTAR PLAYLIST
+    private fun compartilhaPlaylist(n: String) {
+        val l = Store.musicasDa(n)
+        if (l.isEmpty()) { aviso("Põe músicas na playlist antes de compartilhar"); return }
+        if (!Conta.ligado || !Conta.logado) { aviso("Entre na sua conta pra compartilhar"); return }
+        aviso("Criando o código…")
+        thread {
+            val letras = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+            var codigo = ""; var cod = 0
+            for (tentativa in 0 until 4) {
+                codigo = (1..6).map { letras.random() }.joinToString("")
+                cod = Conta.gravaDoc("compartilhadas/$codigo", org.json.JSONObject()
+                    .put("nome", Conta.s2(n)).put("cor", Conta.n2(Store.corDa(n).toLong()))
+                    .put("json", Conta.s2(org.json.JSONArray(l.take(300).map { it.json() }).toString()))
+                    .put("dono", Conta.s2(Conta.uid)).put("de", Conta.s2(Store.nome.ifBlank { Conta.email.substringBefore("@") })),
+                    criarSoSeNaoExiste = true, comHora = "em")
+                if (cod != 409) break
+            }
+            ui.post { seguro {
+                when (cod) {
+                    200 -> {
+                        val msg = "Escuta minha playlist “$n” no SoundBeat! 🎧\nNo app, vai em Sua Biblioteca › Recebeu um código de playlist? e coloca: $codigo"
+                        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Código: $codigo")
+                            .setMessage("Quem tiver o SoundBeat coloca esse código em Sua Biblioteca e recebe a playlist “$n”.")
+                            .setPositiveButton("Mandar") { _, _ -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, msg), "Mandar a playlist")) }
+                            .setNegativeButton("Fechar", null).show()
+                    }
+                    403 -> aviso("Compartilhar ainda não está ligado (faltam as regras novas no Firebase)")
+                    -1 -> aviso("Sem internet")
+                    else -> aviso("Não deu certo agora. Tenta de novo.")
+                }
+            } }
+        }
+    }
+
+    private fun importaPlaylist() {
+        val et = EditText(this).apply {
+            hint = "Ex.: K7PQ2M"; setTextColor(INK); isSingleLine = true
+            filters = arrayOf(android.text.InputFilter.AllCaps(), android.text.InputFilter.LengthFilter(8))
+        }
+        val box = FrameLayout(this).apply { setPadding(d(20), d(8), d(20), 0); addView(et) }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Código da playlist").setView(box)
+            .setPositiveButton("Pegar") { _, _ ->
+                val c = et.text.toString().trim().uppercase()
+                if (c.length < 4) { aviso("Código curto demais"); return@setPositiveButton }
+                aviso("Procurando…")
+                thread {
+                    val (cod, doc) = Conta.leDoc("compartilhadas/$c")
+                    ui.post { seguro {
+                        when (cod) {
+                            200 -> {
+                                val l = try { val a = org.json.JSONArray(Conta.texto(doc, "json")); List(a.length()) { Yt.Found.de(a.getJSONObject(it)) } } catch (_: Exception) { emptyList() }
+                                if (l.isEmpty()) { aviso("Essa playlist está vazia"); return@seguro }
+                                val nome = Store.importaPlaylist(Conta.texto(doc, "nome"), Conta.numero(doc, "cor").toInt(), l)
+                                val de = Conta.texto(doc, "de")
+                                aviso("Playlist “$nome” salva" + if (de.isNotBlank()) " (de $de)" else "")
+                                while (pilha.isNotEmpty()) fechaTela()
+                                mostraAba(2); abrePlaylist(nome)
+                            }
+                            404 -> aviso("Não achei esse código. Confere as letras.")
+                            -1 -> aviso("Sem internet")
+                            else -> aviso("Não deu certo agora. Tenta de novo.")
+                        }
+                    } }
+                }
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    // ================================================================ RETROSPECTIVA
+    private fun tempoTxt(min: Int): String = when {
+        min < 60 -> "$min min"
+        min % 60 == 0 -> "${min / 60} h"
+        else -> "${min / 60} h ${min % 60} min"
+    }
+
+    private fun abreRetrospectiva(dias: Int = 7) {
+        val r = Store.resumo(dias)
+        val sv = ScrollView(this).apply { setBackgroundColor(BG); isVerticalScrollBarEnabled = false }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(12), d(16), d(110)) }
+        sv.addView(col)
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(txt("‹", 34f, INK).apply { setPadding(d(4), 0, d(14), d(4)); toque(this) { fechaTela() } })
+        top.addView(txt("Sua retrospectiva", 20f, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
+        col.addView(top)
+        val per = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, d(12), 0, d(12)) }
+        listOf(7 to "Semana", 30 to "Mês", 365 to "Ano").forEach { (n, nome) ->
+            per.addView(txt(nome, 13f, if (n == dias) Color.WHITE else INK, true).apply {
+                gravity = Gravity.CENTER; background = if (n == dias) Lima.degrade(d(99).toFloat()) else redondo(CHIP, 99, 1, Color.parseColor("#2B3A5C"))
+                setPadding(d(16), d(8), d(16), d(8)); toque(this) { if (n != dias) { fechaTela(); abreRetrospectiva(n) } }
+            }, lp(-2, -2).apply { rightMargin = d(8) })
+        }
+        col.addView(per)
+
+        // o cartão (é ele que vira imagem pra postar)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(d(20), d(22), d(20), d(20))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#0B1A4A"), Color.parseColor("#1440A8"), Color.parseColor("#38BDF8"))).apply { cornerRadius = d(22).toFloat() }
+        }
+        val periodo = when (dias) { 7 -> "nesta semana"; 30 -> "neste mês"; else -> "neste ano" }
+        card.addView(Lima.etiqueta(this, "SoundBeat · retrospectiva", Color.parseColor("#BFDBFE"), 11f))
+        card.addView(txt(if (Store.nome.isNotBlank()) "${Store.nome}, você ouviu" else "Você ouviu", 16f, Color.WHITE).apply { setPadding(0, d(14), 0, 0) })
+        card.addView(txt(tempoTxt(r.minutos), 44f, Color.WHITE, true))
+        card.addView(txt("de música $periodo · em ${r.dias} ${if (r.dias == 1) "dia" else "dias"}", 13f, Color.parseColor("#DBEAFE")))
+        // barrinhas dos últimos dias (até 14)
+        val barras = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(0, d(16), 0, d(4)) }
+        val ult = r.porDia.takeLast(14); val mx = (ult.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)
+        ult.forEach { (_, m) -> barras.addView(View(this).apply { background = redondo(Color.argb(if (m > 0) 230 else 60, 255, 255, 255), 3) }, LinearLayout.LayoutParams(0, d(6) + d(54) * m / mx, 1f).apply { leftMargin = d(2); rightMargin = d(2) }) }
+        card.addView(barras, lp(-1, d(76)))
+        fun secao(t: String, itens: List<Pair<String, String>>) {
+            card.addView(txt(t, 12f, Color.parseColor("#BFDBFE"), true).apply { letterSpacing = 0.08f; setPadding(0, d(16), 0, d(6)) })
+            if (itens.isEmpty()) card.addView(txt("Ouça umas músicas que aparece aqui", 13f, Color.WHITE))
+            itens.forEachIndexed { i, (a, b) ->
+                val l = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(4), 0, d(4)) }
+                l.addView(txt("${i + 1}", 16f, Color.WHITE, true), lp(d(24), -2))
+                l.addView(txt(a, 15f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+                l.addView(txt(b, 12f, Color.parseColor("#DBEAFE")))
+                card.addView(l)
+            }
+        }
+        secao("ARTISTAS QUE VOCÊ MAIS OUVIU", r.artistas.take(5).map { it.first to tempoTxt(it.second) })
+        secao("MÚSICAS QUE VOCÊ MAIS OUVIU", r.musicas.take(5).map { it.first.musica to tempoTxt(it.second) })
+        col.addView(card, lp(-1, -2))
+
+        val bts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, d(16), 0, 0) }
+        bts.addView(txt("⇪  Postar / mandar", 14f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; background = Lima.degrade(d(99).toFloat()); setPadding(0, d(13), 0, d(13))
+            toque(this) { compartilhaImagem(card, "retrospectiva_soundbeat") }
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(8) })
+        if (r.musicas.isNotEmpty()) bts.addView(txt("▶  Tocar as mais ouvidas", 14f, INK, true).apply {
+            gravity = Gravity.CENTER; background = redondo(CHIP, 99, 1, Color.parseColor("#2B3A5C")); setPadding(0, d(13), 0, d(13))
+            toque(this) { Fila.toca(r.musicas.map { it.first }, 0, "Sua retrospectiva"); abrePlayer() }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        col.addView(bts)
+        col.addView(txt("Conta só o que você ouviu neste celular, a partir desta versão do app.", 12f, SOFT, linhas = 3).apply { setPadding(d(4), d(14), d(4), 0) })
+        abreTela(sv)
+    }
+
+    /** transforma uma parte da tela em imagem e abre o "compartilhar" (TikTok, WhatsApp, Instagram…) */
+    private fun compartilhaImagem(v: View, nome: String) {
+        try {
+            val b = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888)
+            val cv = android.graphics.Canvas(b); cv.drawColor(BG); v.draw(cv)
+            if (Build.VERSION.SDK_INT < 29) { aviso("Tira um print da tela pra postar"); return }
+            val valores = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "${nome}_${System.currentTimeMillis()}.png")
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/SoundBeat")
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, valores) ?: run { aviso("Não consegui salvar a imagem"); return }
+            contentResolver.openOutputStream(uri)?.use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Postar a retrospectiva"))
+        } catch (_: Exception) { aviso("Não deu pra criar a imagem. Tira um print da tela.") }
+    }
+
+    // ================================================================ EQUALIZADOR
+    private fun abreEqualizador() {
+        val sv = ScrollView(this).apply { setBackgroundColor(BG); isVerticalScrollBarEnabled = false }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(12), d(16), d(110)) }
+        sv.addView(col)
+        fun pinta() {
+            col.removeAllViews()
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(txt("‹", 34f, INK).apply { setPadding(d(4), 0, d(14), d(4)); toque(this) { fechaTela() } })
+            top.addView(txt("Equalizador", 20f, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
+            val on = Equalizador.ligado
+            top.addView(txt(if (on) "Ligado" else "Desligado", 13f, if (on) Color.WHITE else INK, true).apply {
+                background = if (on) Lima.degrade(d(99).toFloat()) else redondo(CHIP, 99, 1, Color.parseColor("#2B3A5C")); setPadding(d(16), d(9), d(16), d(9))
+                toque(this) { Equalizador.liga(!on); pinta() }
+            })
+            col.addView(top)
+            val n = Equalizador.faixas()
+            if (!Equalizador.funciona) {
+                col.addView(txt("Este celular não deixa o SoundBeat mudar o som. Use o equalizador do próprio celular (em Configurações › Som).", 14f, SOFT, linhas = 5).apply { setPadding(d(4), d(20), d(4), 0) })
+                return
+            }
+            col.addView(titulo("Modos prontos"))
+            val modos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            Equalizador.MODOS.forEachIndexed { i, (nome, _) ->
+                val sel = on && Equalizador.modo == i
+                modos.addView(txt(nome, 13f, if (sel) Color.WHITE else INK, true).apply {
+                    background = if (sel) Lima.degrade(d(99).toFloat()) else redondo(CHIP, 99, 1, Color.parseColor("#2B3A5C")); setPadding(d(16), d(9), d(16), d(9))
+                    toque(this) { Equalizador.usaModo(i); pinta() }
+                }, lp(-2, -2).apply { rightMargin = d(8) })
+            }
+            col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(modos) })
+            col.addView(titulo("Do seu jeito"))
+            for (f in 0 until n) {
+                val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = redondo(CARD, 12); setPadding(d(14), d(10), d(14), d(6)) }
+                val nomeF = when (f) { 0 -> "Grave"; n - 1 -> "Agudo"; else -> if (f == n / 2) "Voz" else "Médio" } + " · " + Equalizador.nomeFaixa(f)
+                val valor = txt("", 12f, ACC, true)
+                val h = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                h.addView(txt(nomeF, 14f, INK, true), LinearLayout.LayoutParams(0, -2, 1f)); h.addView(valor)
+                r.addView(h)
+                fun mostra(v: Int) { valor.text = if (v > 0) "+$v" else "$v" }
+                mostra(Equalizador.nivel(f))
+                r.addView(SeekBar(this).apply {
+                    max = 20; progress = Equalizador.nivel(f) + 10; isEnabled = on
+                    progressTintList = android.content.res.ColorStateList.valueOf(ACC); thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(sb: SeekBar?, p: Int, user: Boolean) { if (user) { mostra(p - 10); Equalizador.muda(f, p - 10) } }
+                        override fun onStartTrackingTouch(sb: SeekBar?) {}
+                        override fun onStopTrackingTouch(sb: SeekBar?) {}
+                    })
+                }, lp(-1, -2))
+                col.addView(r, lp(-1, -2).apply { bottomMargin = d(8) })
+            }
+            if (!on) col.addView(txt("Ligue o equalizador lá em cima pra mexer.", 12f, SOFT).apply { setPadding(d(4), d(6), 0, 0) })
+            col.addView(txt("Funciona no som tocado neste celular (não muda o som do BeatTV).", 12f, SOFT, linhas = 3).apply { setPadding(d(4), d(10), d(4), 0) })
+        }
+        pinta()
+        abreTela(sv)
+    }
+
     // ================================================================ BIBLIOTECA
     private var filtroBib = 0   // 0 tudo, 1 playlists, 2 artistas
 
@@ -1111,6 +1478,10 @@ class MainActivity : Activity() {
             }
             if (cards.size % 2 == 1) row!!.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         }
+
+        if (mostraPl) col.addView(txt("Recebeu um código de playlist? Toque aqui pra colocar", 13f, ACC, true, 2).apply {
+            gravity = Gravity.CENTER; background = redondo(CARD, 12, 1, Color.parseColor("#2B3A5C")); setPadding(d(14), d(14), d(14), d(14)); toque(this) { importaPlaylist() }
+        }, lp(-1, -2).apply { topMargin = d(4) })
 
         val fav = Store.artistasFavoritos()
         if (mostraArt) {
@@ -1617,7 +1988,10 @@ class MainActivity : Activity() {
             val prox = l.drop(Fila.idx + 1)
             if (prox.isNotEmpty()) {
                 val cab = when { Fila.aleatorio -> "⤨  Tocando em ordem aleatória"; Fila.continuacao.isNotEmpty() && Fila.idx + 1 >= l.size - 15 -> "A seguir · com base em ${Fila.continuacao}"; else -> "A seguir" }
-                col.addView(txt(cab, 14f, INK).apply { setPadding(0, d(22), 0, d(8)) })
+                val cabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(22), 0, d(8)) }
+                cabRow.addView(txt(cab, 14f, INK), LinearLayout.LayoutParams(0, -2, 1f))
+                cabRow.addView(txt("Limpar", 13f, ACC, true).apply { setPadding(d(12), d(4), 0, d(4)); toque(this) { Fila.limpaProximas(); pinta() } })
+                col.addView(cabRow)
             } else col.addView(txt("Procurando mais músicas parecidas…", 13f, SOFT).apply { setPadding(0, d(22), 0, 0) })
             val linhas = ArrayList<View>()
             prox.forEachIndexed { k, f ->
@@ -1627,6 +2001,7 @@ class MainActivity : Activity() {
                 val tt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(14), 0, d(8), 0) }
                 tt.addView(txt(f.musica, 16f, INK)); tt.addView(txt(f.artista, 13f, SOFT))
                 lin.addView(tt, LinearLayout.LayoutParams(0, -2, 1f))
+                lin.addView(txt("✕", 16f, SOFT).apply { gravity = Gravity.CENTER; toque(this) { Fila.remove(pos); pinta() } }, lp(d(36), d(56)))
                 val alca = txt("≡", 26f, SOFT).apply { gravity = Gravity.CENTER; setPadding(d(12), 0, d(4), 0) }
                 lin.addView(alca, lp(d(46), d(56)))
                 toque(lin) { Fila.pulaPara(pos); pinta() }

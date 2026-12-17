@@ -285,6 +285,29 @@ object Conta {
         } catch (_: Exception) { null }
     }
 
+    // ================================================================ banco (para Nuvem, Aviso e Compartilhar)
+    /** lê um documento: (código HTTP, documento). caminho ex.: "avisos/geral" */
+    fun leDoc(caminho: String): Pair<Int, JSONObject> {
+        if (!ligado || !logado) return -2 to JSONObject()
+        val t = token() ?: return -1 to JSONObject()
+        return get("https://firestore.googleapis.com/v1/$DOCS/$caminho", t)
+    }
+    /** grava campos de texto/número num documento (substitui só esses campos). Devolve o código HTTP */
+    fun gravaDoc(caminho: String, campos: JSONObject, criarSoSeNaoExiste: Boolean = false, comHora: String? = null): Int {
+        if (!ligado || !logado) return -2
+        val t = token() ?: return -1
+        val mask = JSONArray(); campos.keys().forEach { mask.put(it) }
+        val w = JSONObject().put("update", JSONObject().put("name", "$DOCS/$caminho").put("fields", campos))
+        if (!criarSoSeNaoExiste) w.put("updateMask", JSONObject().put("fieldPaths", mask))
+        else w.put("currentDocument", JSONObject().put("exists", false))
+        if (comHora != null) w.put("updateTransforms", JSONArray().put(hora(comHora)))
+        return post("https://firestore.googleapis.com/v1/$DOCS:commit", JSONObject().put("writes", JSONArray().put(w)), t).first
+    }
+    fun texto(doc: JSONObject, campo: String): String = doc.optJSONObject("fields")?.optJSONObject(campo)?.optString("stringValue", "") ?: ""
+    fun numero(doc: JSONObject, campo: String): Long = doc.optJSONObject("fields")?.optJSONObject(campo)?.let { it.optString("integerValue", "").toLongOrNull() } ?: 0L
+    fun s2(v: String) = JSONObject().put("stringValue", v)
+    fun n2(v: Long) = JSONObject().put("integerValue", v.toString())
+
     // ================================================================ internet
     private fun temInternet(): Boolean = try {
         (URL("https://www.google.com/generate_204").openConnection() as HttpURLConnection).run {

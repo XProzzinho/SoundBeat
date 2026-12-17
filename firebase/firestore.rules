@@ -28,7 +28,29 @@ service cloud.firestore {
       allow read, write: if admin();
     }
 
+    // aviso do dono para todo mundo (escrito pelo SB Painel)
+    match /avisos/{id} {
+      allow read: if logado();
+      allow write: if admin();
+    }
+
+    // playlists compartilhadas por código: qualquer conta lê; cria só com o próprio uid; ninguém muda depois
+    match /compartilhadas/{codigo} {
+      allow get: if logado();
+      allow list: if admin();
+      allow create: if logado()
+        && request.resource.data.dono == request.auth.uid
+        && request.resource.data.json.size() < 900000;
+      allow delete: if admin() || (logado() && resource.data.dono == request.auth.uid);
+      allow update: if false;
+    }
+
     match /contas/{uid} {
+      // playlists, curtidas e artistas guardados na nuvem (só a própria pessoa)
+      match /dados/{doc} {
+        allow read, write: if logado() && request.auth.uid == uid;
+      }
+
       allow get: if logado() && (request.auth.uid == uid || admin());
       allow list, delete: if admin();
 

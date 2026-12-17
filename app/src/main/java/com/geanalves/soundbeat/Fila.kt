@@ -19,8 +19,16 @@ object Fila {
     val atual: Yt.Found? get() = lista.getOrNull(idx)
     val naTv: Boolean get() = Tv.ativo
 
+    /** a cada minuto tocando: soma na retrospectiva (o que você mais ouviu) */
+    private val minuto = object : Runnable { override fun run() {
+        if (tocando) atual?.let { try { Store.ouviuMinuto(it) } catch (_: Exception) {} }
+        ui.postDelayed(this, 60_000)
+    } }
+    private var minutoLigado = false
+
     fun init(c: Context) {
         app = c.applicationContext
+        if (!minutoLigado) { minutoLigado = true; ui.postDelayed(minuto, 60_000) }
         // lembra se da última vez estava tocando na TV
         if (Store.naTv && Tv.instalado(app)) { Tv.liga(app); Tv.ativa(true, false) }
         Celular.aoMudar = { avisa(); PlayService.atualiza(app) }
@@ -59,7 +67,7 @@ object Fila {
     private var completando = false
     private fun completa() {
         val base = atual ?: return
-        if (completando || idx < lista.size - 2) return
+        if (completando || idx < lista.size - 2 || !Store.continuarSozinho) return
         completando = true
         kotlin.concurrent.thread {
             val novas = try { Yt.busca("${base.artista} músicas").list } catch (_: Exception) { emptyList() }
@@ -79,6 +87,8 @@ object Fila {
         val f = lista.removeAt(de); lista.add(para, f); avisa()
     }
     fun remove(i: Int) { if (i in lista.indices && i != idx) { lista.removeAt(i); if (i < idx) idx--; avisa() } }
+    /** tira todas as próximas (a que está tocando continua) */
+    fun limpaProximas() { while (lista.size > idx + 1) lista.removeAt(lista.size - 1); continuacao = ""; avisa() }
 
     fun embaralhaResto() {
         aleatorio = !aleatorio

@@ -89,7 +89,6 @@ class MainActivity : Activity() {
         mostraAba(0)
         Fila.ouvintes += ouvinte
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
-        if (Store.nome.isBlank()) ui.postDelayed({ perguntaNome() }, 600)
         ui.post(relogio)
         // online e tempo de uso para o painel do dono
         Conta.ligaSinal()
@@ -1586,11 +1585,19 @@ class MainActivity : Activity() {
 
     // ================================================================ nome + atualização
     private fun perguntaNome() {
-        val et = EditText(this).apply { hint = "Seu nome"; setPadding(d(20), d(14), d(20), d(14)) }
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Bem-vindo ao SoundBeat!")
-            .setMessage("Como você se chama?").setView(et)
-            .setPositiveButton("Pronto") { _, _ -> Store.nome = et.text.toString().trim().take(20); while (pilha.isNotEmpty()) fechaTela(); mostraAba(aba) }
-            .setNegativeButton("Pular") { _, _ -> Store.nome = " " }.show()
+        // mudar o nome (o nome é colocado no cadastro, ao criar a conta)
+        val et = EditText(this).apply {
+            hint = "Seu nome"; setText(Store.nome.trim()); setSelection(text.length); setPadding(d(20), d(14), d(20), d(14))
+            isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(20))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Seu nome")
+            .setMessage("Como você quer ser chamado?").setView(et)
+            .setPositiveButton("Salvar") { _, _ ->
+                val n = et.text.toString().trim().take(20)
+                if (n.isNotEmpty()) { Store.nome = n; while (pilha.isNotEmpty()) fechaTela(); mostraAba(aba) }
+            }
+            .setNegativeButton("Cancelar", null).show()
     }
 
     // painel de atualização: baixa dentro do app, mostra a barra e abre o instalador do Android

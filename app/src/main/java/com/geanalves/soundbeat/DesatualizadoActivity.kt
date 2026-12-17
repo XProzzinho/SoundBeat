@@ -99,6 +99,8 @@ class DesatualizadoActivity : Activity() {
             Updater.Stage.READY -> Updater.message.ifBlank { "A nova versão está pronta." } to (if (Updater.needsPermission(this)) "Permitir e instalar" else "Instalar agora")
             Updater.Stage.INSTALLING -> "Instalando…" to "Instalando…"
             Updater.Stage.ERROR -> Updater.message.ifBlank { "Não deu certo. Tente de novo." } to "Tentar de novo"
+            Updater.Stage.REINSTALAR -> if (!Updater.foiProNavegador) TEXTO_REINSTALAR to "Baixar a versão nova"
+                else "Agora desinstale este SoundBeat e abra o arquivo SoundBeat.apk que baixou." to "Desinstalar este"
             else -> "" to "Atualizar agora"
         }
         status.text = t; status.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE
@@ -109,6 +111,7 @@ class DesatualizadoActivity : Activity() {
         when (Updater.stage) {
             Updater.Stage.DOWNLOADING, Updater.Stage.INSTALLING -> return
             Updater.Stage.READY -> { Updater.clearMessage(); Updater.installOrAsk(this) }
+            Updater.Stage.REINSTALAR -> if (!Updater.foiProNavegador) Updater.abreDownload(this) else Updater.abreDesinstalar(this)
             else -> {
                 if (Updater.release == null) {
                     status.text = "Procurando a nova versão…"; status.visibility = View.VISIBLE

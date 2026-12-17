@@ -2567,6 +2567,12 @@ class MainActivity : Activity() {
             }
             Updater.Stage.INSTALLING -> { txt.text = "Abrindo o instalador… toque em Instalar."; bar.visibility = View.GONE; bt.text = "Instalando…" }
             Updater.Stage.ERROR -> { txt.text = Updater.message.ifBlank { "Não deu certo. Tente de novo." }; bar.visibility = View.GONE; bt.text = "Tentar de novo" }
+            Updater.Stage.REINSTALAR -> {
+                bar.visibility = View.GONE
+                txt.text = if (!Updater.foiProNavegador) TEXTO_REINSTALAR
+                    else "Agora desinstale este SoundBeat e abra o arquivo SoundBeat.apk que baixou. Depois é só entrar na sua conta."
+                bt.text = if (!Updater.foiProNavegador) "Baixar a versão nova" else "Desinstalar este"
+            }
             else -> {}
         }
     }
@@ -2585,7 +2591,7 @@ class MainActivity : Activity() {
             toque(this) { escondeuUpdate = Updater.release?.version ?: 0; painelUpdate?.visibility = View.GONE }
         })
         p.addView(topo)
-        val t = txt("", 13f, SOFT, linhas = 3)
+        val t = txt("", 13f, SOFT, linhas = 7)
         p.addView(t, lp(-1, -2).apply { topMargin = d(6) })
         val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -2613,6 +2619,7 @@ class MainActivity : Activity() {
         when (Updater.stage) {
             Updater.Stage.DOWNLOADING, Updater.Stage.INSTALLING -> return
             Updater.Stage.READY -> { Updater.clearMessage(); Updater.installOrAsk(this) }
+            Updater.Stage.REINSTALAR -> if (!Updater.foiProNavegador) Updater.abreDownload(this) else Updater.abreDesinstalar(this)
             Updater.Stage.AVAILABLE, Updater.Stage.ERROR -> {
                 Updater.clearMessage()
                 if (Updater.release == null) Updater.check(this, force = true, autoDownload = true)

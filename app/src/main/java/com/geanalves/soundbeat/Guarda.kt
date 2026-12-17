@@ -85,7 +85,9 @@ object Guarda {
     fun busca(q: String, primeiras: (List<Yt.Found>) -> Unit = {}): Lista {
         var p = when {
             q in FONTES -> {
-                val l = Yt.playlist(FONTES.getValue(q))
+                var l = Yt.playlist(FONTES.getValue(q))
+                // o YouTube às vezes responde a página sem as músicas: tenta mais uma vez
+                if (l.size < 10) { Thread.sleep(1500); l = Yt.playlist(FONTES.getValue(q)) }
                 // a playlist saiu do ar? fica com a que já está guardada; sem nenhuma, faz uma busca comum
                 if (l.size < 10) le(q)?.let { return Lista(it.musicas, it.prox, System.currentTimeMillis()).also { n -> memoria[q] = n } }
                 if (l.size >= 10) Yt.Page(l, null) else if (q == maisTocadas) Yt.Page(Yt.maisTocadasBrasil(), null) else Yt.busca(q)
@@ -104,14 +106,14 @@ object Guarda {
         val l = Lista(m.values.take(MAX), prox, System.currentTimeMillis())
         if (l.musicas.isEmpty()) return l   // resposta vazia nunca apaga a guardada
         memoria[q] = l
-        try { val f = arquivo(q); val t = File(f.path + ".tmp"); t.writeText(texto(l).toString()); t.renameTo(f); limpa() } catch (_: Exception) {}
+        grava(q, l)
         return l
     }
     /** deixa pronta por trás, se ainda não tem ou se já está velha */
     fun prepara(q: String, primeiras: (List<Yt.Found>) -> Unit = {}, pronto: (Lista) -> Unit = {}) {
         val g = le(q); if (g != null && !velha(g)) return
         synchronized(buscando) { buscando[q]?.let { it += primeiras; return }; buscando[q] = mutableListOf(primeiras) }
-        thread(isDaemon = true) { 
+        thread(isDaemon = true) {
             var l: Lista? = null
             try { l = busca(q) { m -> synchronized(buscando) { buscando[q]?.toList() }?.forEach { it(m) } } } catch (_: Exception) {}
             // quem chegou depois das primeiras também recebe (a capa repetida não faz mal)
@@ -125,8 +127,12 @@ object Guarda {
         if (rodando) return
         rodando = true
         thread(isDaemon = true) {
-            try { for (q in PRONTAS) { val g = le(q); if (g == null || velha(g)) { busca(q); Thread.sleep(700) } } } catch (_: Exception) {} finally { rodando = false }
+            try { for (q in PRONTAS) { val g = le(q); if ((g == null || velha(g)) && synchronized(buscando) { q !in buscando }) { busca(q); Thread.sleep(700) } } } catch (_: Exception) {} finally { rodando = false }
         }
+    }
+    /** um de cada vez: duas buscas da mesma lista não escrevem por cima uma da outra */
+    @Synchronized private fun grava(q: String, l: Lista) {
+        try { val f = arquivo(q); val t = File(f.path + ".tmp"); t.writeText(texto(l).toString()); if (!t.renameTo(f)) t.delete(); limpa() } catch (_: Exception) {}
     }
     /** guarda no máximo 80 listas (as de artistas que a pessoa não ouve mais vão saindo) */
     private fun limpa() { pasta().listFiles()?.filter { it.name.endsWith(".json") }?.sortedByDescending { it.lastModified() }?.drop(80)?.forEach { it.delete() } }

@@ -36,6 +36,7 @@ class LoginActivity : Activity() {
     private lateinit var col: LinearLayout
     // o que a pessoa já digitou continua lá quando troca entre Entrar e Criar conta
     private var emailDigitado = ""
+    private var nomeDigitado = ""
 
     private fun d(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -109,7 +110,7 @@ class LoginActivity : Activity() {
 
         val (titulo, sub) = when (modo) {
             Modo.ENTRAR -> listOf("Ouça", "sem", "parar.") to "Entre com seu e-mail e senha do SoundBeat."
-            Modo.CRIAR -> listOf("Crie", "sua", "conta.") to "É grátis: coloca seu e-mail e uma senha e já pode ouvir."
+            Modo.CRIAR -> listOf("Crie", "sua", "conta.") to "É grátis: coloca seu nome, seu e-mail e uma senha e já pode ouvir."
             Modo.BLOQUEADA -> listOf("Conta", "parada.") to "A conta ${Conta.email} foi desativada. Fala com o dono do SoundBeat."
             Modo.VENCIDA -> listOf("Acesso", "venceu.") to
                 "O acesso da conta ${Conta.email} venceu em ${Conta.data(Conta.vence)}. Fala com o dono do SoundBeat para liberar de novo."
@@ -120,7 +121,7 @@ class LoginActivity : Activity() {
         // faixa de gêneros correndo, de ponta a ponta da tela
         col.addView(Lima.Faixa(this), lp(-1, d(40), 30).apply { leftMargin = -d(40); rightMargin = -d(40) })
 
-        var email: EditText? = null; var senha: EditText? = null; var senha2: EditText? = null
+        var nome: EditText? = null; var email: EditText? = null; var senha: EditText? = null; var senha2: EditText? = null
         val tipoEmail = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         val tipoSenha = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
 
@@ -130,6 +131,10 @@ class LoginActivity : Activity() {
                 senha = campo("Sua senha", tipoSenha, acao = EditorInfo.IME_ACTION_DONE); col.addView(Lima.campo(this, "Senha", senha, senha = true), lp(-1, -2, 4))
             }
             Modo.CRIAR -> {
+                nome = campo("Como você quer ser chamado", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, nomeDigitado).apply {
+                    filters = arrayOf(android.text.InputFilter.LengthFilter(20))
+                }
+                col.addView(Lima.campo(this, "Seu nome", nome), lp(-1, -2, 18))
                 email = campo("voce@email.com", tipoEmail, emailDigitado); col.addView(Lima.campo(this, "E-mail", email), lp(-1, -2, 18))
                 senha = campo("Mínimo 6", tipoSenha); col.addView(Lima.campo(this, "Senha", senha, senha = true), lp(-1, -2, 18))
                 senha2 = campo("Repita a senha", tipoSenha, acao = EditorInfo.IME_ACTION_DONE); col.addView(Lima.campo(this, "Repita a senha", senha2, senha = true), lp(-1, -2, 4))
@@ -140,7 +145,7 @@ class LoginActivity : Activity() {
         aviso = Neon.Aviso(this)
         col.addView(aviso, lp(-1, -2, 14).apply { topMargin = d(12) })
 
-        fun guarda() { email?.let { emailDigitado = it.text.toString().trim() } }
+        fun guarda() { email?.let { emailDigitado = it.text.toString().trim() }; nome?.let { nomeDigitado = it.text.toString().trim() } }
 
         val acaoPrincipal: () -> Unit = when (modo) {
             Modo.ENTRAR -> fun() {
@@ -151,13 +156,15 @@ class LoginActivity : Activity() {
             }
             Modo.CRIAR -> fun() {
                 guarda()
+                val n = nome!!.text.toString().trim().take(20)
                 val e = email!!.text.toString().trim(); val s = senha!!.text.toString()
                 when {
+                    n.isEmpty() -> { erro("Coloca seu nome."); return }
                     e.isEmpty() -> { erro("Coloca o e-mail."); return }
                     s.length < 6 -> { erro("A senha precisa ter pelo menos 6 letras ou números."); return }
                     s != senha2!!.text.toString() -> { erro("As duas senhas não estão iguais."); return }
                 }
-                trabalha({ Conta.criar(e, s) ?: "" }) { r -> if (r.isNotEmpty()) erro(r) else confereConta() }
+                trabalha({ Conta.criar(e, s) ?: "" }) { r -> if (r.isNotEmpty()) erro(r) else { Store.nome = n; confereConta() } }
             }
             Modo.VENCIDA, Modo.BLOQUEADA -> fun() { confereConta() }
         }

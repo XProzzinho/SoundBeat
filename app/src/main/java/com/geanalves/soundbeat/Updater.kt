@@ -185,7 +185,7 @@ object Updater {
     /** a tela aberta chama isto para mostrar a confirmação do instalador */
     fun pegaConfirmacao(): Intent? { val i = confirmacao; confirmacao = null; return i }
 
-    /** instala por cima; nas próximas vezes o Android pode nem perguntar */
+    /** instala por cima; o Android sempre mostra a confirmação (instalar sozinho faz o Play Protect desconfiar) */
     fun install(ctx: Context) {
         val app = ctx.applicationContext
         val f = apkFile(app)
@@ -196,9 +196,6 @@ object Updater {
                 val pi = app.packageManager.packageInstaller
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 params.setAppPackageName(app.packageName)
-                if (Build.VERSION.SDK_INT >= 31) {
-                    params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-                }
                 val id = pi.createSession(params)
                 pi.openSession(id).use { s ->
                     s.openWrite("app.apk", 0, f.length()).use { out ->

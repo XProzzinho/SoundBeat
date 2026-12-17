@@ -6,7 +6,7 @@ import org.json.JSONArray
 /** O que fica guardado no celular: curtidas, tocadas recentemente e buscas */
 object Store {
     private lateinit var ctx: Context
-    fun init(c: Context) { ctx = c.applicationContext }
+    fun init(c: Context) { ctx = c.applicationContext; Guarda.init(c); Img.init(c) }
     private fun p() = ctx.getSharedPreferences("soundbeat", Context.MODE_PRIVATE)
 
     private fun lista(k: String): MutableList<Yt.Found> = try {

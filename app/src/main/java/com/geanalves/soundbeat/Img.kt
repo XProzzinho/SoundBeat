@@ -14,12 +14,28 @@ object Img {
     private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) { override fun sizeOf(k: String, v: Bitmap) = v.byteCount }
     private val pool = Executors.newFixedThreadPool(4)
     private val ui = Handler(Looper.getMainLooper())
+    private var pasta: java.io.File? = null
+    fun init(c: android.content.Context) { if (pasta == null) pasta = java.io.File(c.applicationContext.cacheDir, "capas").apply { mkdirs() } }
+
+    /** a capa guardada no celular, ou baixa e guarda (assim aparece na hora e até sem internet) */
+    private fun abre(url: String): Bitmap? {
+        val f = pasta?.let { java.io.File(it, java.util.UUID.nameUUIDFromBytes(url.toByteArray()).toString()) }
+        if (f != null && f.isFile) BitmapFactory.decodeFile(f.path)?.let { f.setLastModified(System.currentTimeMillis()); return it }
+        val c = URL(url).openConnection().apply { connectTimeout = 10_000; readTimeout = 15_000 }
+        val b = c.getInputStream().use { it.readBytes() }
+        val bm = BitmapFactory.decodeByteArray(b, 0, b.size) ?: return null
+        if (f != null) try { val t = java.io.File(f.path + "." + System.nanoTime() + ".tmp"); t.writeBytes(b); if (!t.renameTo(f)) t.delete(); limpa() } catch (_: Exception) {}
+        return bm
+    }
+    private val baixadas = java.util.concurrent.atomic.AtomicInteger()
+    /** de vez em quando apaga as capas mais antigas: ficam umas 800 (perto de 20 MB) */
+    private fun limpa() { if (baixadas.incrementAndGet() % 50 == 1) pasta?.listFiles()?.sortedByDescending { it.lastModified() }?.drop(800)?.forEach { it.delete() } }
 
     /** cor de fundo tirada da capa (escurecida), pro mini player ficar da cor da música */
     fun cor(url: String, cb: (Int) -> Unit) {
         pool.execute {
             val c = try {
-                val b = URL(url.replace("hqdefault", "default")).openStream().use { BitmapFactory.decodeStream(it) } ?: return@execute
+                val b = abre(url.replace("hqdefault", "default")) ?: return@execute
                 val s = Bitmap.createScaledBitmap(b, 12, 9, true)
                 var r = 0L; var g = 0L; var bl = 0L; var n = 0
                 for (y in 1 until 8) for (x in 0 until 12) { val p = s.getPixel(x, y); r += (p shr 16) and 255; g += (p shr 8) and 255; bl += p and 255; n++ }
@@ -40,7 +56,7 @@ object Img {
         iv.setImageDrawable(null)
         pool.execute {
             val b = try {
-                val raw = URL(url).openStream().use { BitmapFactory.decodeStream(it) } ?: return@execute
+                val raw = abre(url) ?: return@execute
                 if (!corta) { cache.put(k, raw); ui.post { if (iv.tag == url) iv.setImageBitmap(raw) }; return@execute }
                 // capa do YouTube (4:3) vem com faixas pretas em cima e embaixo: corta pra 16:9 e depois pra quadrado
                 val h169 = raw.width * 9 / 16

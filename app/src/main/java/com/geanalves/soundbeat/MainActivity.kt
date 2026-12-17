@@ -152,6 +152,7 @@ class MainActivity : Activity() {
         Updater.check(this, autoDownload = true)
         seguro { avisoAtualizacao() }
         atualizaTudo()
+        ui.postDelayed({ if (!isFinishing) Guarda.renova() }, 4000)
     }
     override fun onPause() { super.onPause(); Conta.aberto = false; Updater.listener = null }
     override fun onDestroy() { if (montou) { Fila.ouvintes -= ouvinte; ui.removeCallbacks(relogio) }; super.onDestroy() }
@@ -239,8 +240,7 @@ class MainActivity : Activity() {
     // ================================================================ navegação
     private val NAV = listOf(
         Triple(R.drawable.nav_inicio, "Início", false), Triple(R.drawable.nav_buscar, "Buscar", false),
-        Triple(R.drawable.nav_biblioteca, "Sua Biblioteca", false), Triple(R.drawable.nav_logo, "SoundBeat", false),
-        Triple(R.drawable.nav_criar, "Criar", false))
+        Triple(R.drawable.nav_biblioteca, "Sua Biblioteca", false), Triple(R.drawable.nav_logo, "SoundBeat", false))
 
     private fun montaNav() {
         // barra de baixo em azul degradê, igual ao ícone (céu azul)
@@ -250,7 +250,6 @@ class MainActivity : Activity() {
             b.addView(ImageView(this).apply { setImageResource(ic); tag = "ic" }, lp(d(if (colorido) 30 else 24), d(if (colorido) 30 else 24)).apply { gravity = Gravity.CENTER_HORIZONTAL })
             b.addView(txt(nome.uppercase(), 9.5f, NAV_APAGADO, true).apply { letterSpacing = 0.06f; gravity = Gravity.CENTER; setPadding(0, d(if (colorido) 1 else 4), 0, 0) })
             toque(b) {
-                if (i == 4) { criaPlaylist(null); return@toque }
                 while (pilha.isNotEmpty()) fechaTela(); mostraAba(i)
             }
             nav.addView(b, LinearLayout.LayoutParams(0, -1, 1f))
@@ -582,24 +581,16 @@ class MainActivity : Activity() {
 
         // 8 atalhos em 2 colunas: primeiro as suas coisas (curtidas e playlists), depois as listas prontas com a capa de verdade
         val fav = Store.artistasFavoritos()
-        val prontas = listOf(
-            "Top 100 Brasil" to Yt.TOP_100_BRASIL,
-            "Piseiro atualizado" to "piseiro 2026 atualizado",
-            "Forró e Piseiro" to "forró e piseiro 2026",
-            "Pra festa" to "músicas pra festa animada",
-            "Modão" to "modão sertanejo raiz",
-            "Pagode" to "pagode 2026",
-            (if (fav.isNotEmpty()) "Rádio de ${fav[0]}" else "Funk") to (if (fav.isNotEmpty()) "${fav[0]} músicas" else "funk 2026"))
+        val prontas = Guarda.INICIO.dropLast(1) + (if (fav.isNotEmpty()) "Rádio de ${fav[0]}" to "${fav[0]} músicas" else Guarda.INICIO.last())
         class Atalho(val nome: String, val capa: () -> View, val abre: () -> Unit)
         val atalhos = ArrayList<Atalho>()
         if (Store.curtidas().isNotEmpty()) atalhos += Atalho("Músicas curtidas", {
             iconeCurtidas(0, 3)
         }) { abreCurtidas() }
         Store.playlists().filter { Store.musicasDa(it).isNotEmpty() }.take(3).forEach { n -> atalhos += Atalho(n, { mosaico(n) }) { abrePlaylist(n) } }
-        // playlist pronta com as 15 músicas já escolhidas (a capa é a da primeira música)
-        atalhos += Atalho(Prontas.SAMBA_PAGODE_NOME, {
-            ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = degrade(Color.parseColor("#A3E635"), Color.parseColor("#365314"), 0); Img.carrega(this, Prontas.SAMBA_PAGODE[0].capa) }
-        }) { abreLista(Prontas.SAMBA_PAGODE_NOME, null, Prontas.SAMBA_PAGODE) }
+        atalhos += Atalho("Samba e Pagode 2026 TOP 100", {
+            ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = degrade(Color.parseColor("#A3E635"), Color.parseColor("#365314"), 0); capaDaBusca(Guarda.SAMBA_PAGODE, this) }
+        }) { abreLista("Samba e Pagode 2026 TOP 100", Guarda.SAMBA_PAGODE, null) }
         prontas.forEachIndexed { i, (n, q) ->
             if (atalhos.size >= 8) return@forEachIndexed
             val g = GENEROS[i % GENEROS.size]
@@ -647,15 +638,13 @@ class MainActivity : Activity() {
         toque(ouca) { if (maisTocadas.isNotEmpty()) { Fila.aleatorio = false; Fila.toca(maisTocadas, 0, nomeDest); abrePlayer() } }
         toque(bf) { if (maisTocadas.isNotEmpty()) abreLista(nomeDest, null, maisTocadas) }
         col.addView(dest, lp(-1, -2).apply { topMargin = d(26) })
-        thread {
-            val l = try { Yt.maisTocadasBrasil() } catch (_: Exception) { emptyList() }
-            ui.post { seguro {
-                if (l.isEmpty()) return@seguro
-                maisTocadas = l
-                Img.carrega(bimg, l[0].capa, quadrada = false)
-                dest.visibility = View.VISIBLE
-            } }
+        fun mostraDestaque(l: Guarda.Lista) {
+            maisTocadas = l.musicas
+            Img.carrega(bimg, l.musicas[0].capa, quadrada = false)
+            dest.visibility = View.VISIBLE
         }
+        Guarda.le(Guarda.maisTocadas)?.let { mostraDestaque(it) }
+        Guarda.prepara(Guarda.maisTocadas) { l -> ui.post { seguro { mostraDestaque(l) } } }
 
         // suas músicas estão com saudade (recentes, capas grandes)
         val rec = Store.recentes()
@@ -707,6 +696,7 @@ class MainActivity : Activity() {
                     capaDaBusca("$a músicas", im)
                     c.addView(fr, lp(d(160), d(160)))
                     c.addView(txt("$a e parecidos, feito com o que você ouve", 12f, SOFT, linhas = 2).apply { setPadding(0, d(8), 0, 0) }, lp(d(160), -2))
+                    Guarda.prepara("$a mix músicas")
                     toque(c) { abreLista("Mix de $a", "$a mix músicas", null, Triple(a, cor.second, cor.third)) }
                     row.addView(c, lp(d(160), -2).apply { rightMargin = d(14) })
                 }
@@ -739,9 +729,10 @@ class MainActivity : Activity() {
         col.addView(tituloGrande("Clipes pra assistir"))
         val clipes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(clipes) })
-        val qClipes = if (fav.isNotEmpty()) "${fav[0]} clipe oficial" else "clipes mais vistos brasil 2026"
+        val qClipes = if (fav.isNotEmpty()) "${fav[0]} clipe oficial" else Guarda.CLIPES
         thread {
-            val l = try { Yt.busca(qClipes).list.take(12) } catch (_: Exception) { emptyList() }
+            val l = (Guarda.le(qClipes) ?: try { Guarda.busca(qClipes) } catch (_: Exception) { null })?.musicas.orEmpty().take(12)
+            Guarda.prepara(qClipes)
             ui.post { seguro {
                 if (l.isEmpty()) { clipes.addView(txt("Sem internet agora.", 13f, SOFT)); return@seguro }
                 val larg = d(220)
@@ -906,8 +897,9 @@ class MainActivity : Activity() {
 
     /** toca direto as músicas de uma busca */
     private fun tocaBusca(q: String, nome: String) {
+        Guarda.le(q)?.let { Fila.toca(it.musicas, 0, nome); abrePlayer(); Guarda.prepara(q); return }
         aviso("Carregando…")
-        thread { val p = try { Yt.busca(q) } catch (_: Exception) { null }; ui.post { if (p != null && p.list.isNotEmpty()) { Fila.toca(p.list, 0, nome); abrePlayer() } else aviso("Sem internet") } }
+        thread { val p = try { Guarda.busca(q).musicas } catch (_: Exception) { emptyList() }; ui.post { if (p.isNotEmpty()) { Fila.toca(p, 0, nome); abrePlayer() } else aviso("Sem internet") } }
     }
 
     /** pílula "📺 BeatTV: Sala" mostrando se a TV está conectada */
@@ -976,11 +968,11 @@ class MainActivity : Activity() {
 
     private fun titulo(s: String) = txt(s, 19f, INK, true).apply { setPadding(0, d(22), 0, d(10)) }
 
-    private val capaCache = HashMap<String, String>()
     /** põe na capinha a capa da primeira música daquela busca */
     private fun capaDaBusca(q: String, iv: ImageView) {
-        capaCache[q]?.let { Img.carrega(iv, it); return }
-        thread { try { Yt.busca(q).list.firstOrNull()?.capa?.let { c -> capaCache[q] = c; ui.post { Img.carrega(iv, c) } } } catch (_: Exception) {} }
+        val g = Guarda.le(q)
+        if (g != null) { Img.carrega(iv, g.musicas[0].capa); Guarda.prepara(q); return }
+        Guarda.prepara(q, { l -> ui.post { Img.carrega(iv, l[0].capa) } })
     }
 
     // ================================================================ LISTA (playlist / mix / artista)
@@ -1032,11 +1024,15 @@ class MainActivity : Activity() {
         val verMais = botaoVerMais()
         col.addView(verMais, lp(-1, d(52)).apply { topMargin = d(14) })
         verMais.visibility = View.GONE
+        // as linhas entram aos poucos: as primeiras na hora, o resto logo em seguida (lista de 100 abre sem travar)
+        val faltam = ArrayDeque<() -> Unit>()
+        fun desenha() { repeat(12) { (faltam.removeFirstOrNull() ?: return)() }; if (faltam.isNotEmpty()) ui.post { seguro { desenha() } } }
         fun poe(l: List<Yt.Found>) {
             val novas = l.filter { n -> musicas.none { it.id == n.id } }
             val ini = musicas.size
             musicas += novas
-            novas.forEachIndexed { k, f ->
+            val parado = faltam.isEmpty()
+            novas.forEachIndexed { k, f -> faltam += {
                 val r = linhaMusica(f) { Fila.toca(musicas, ini + k, nome); abrePlayer() }
                 if (playlist != null) r.setOnLongClickListener {
                     AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(f.musica)
@@ -1046,7 +1042,8 @@ class MainActivity : Activity() {
                         }.show(); true
                 }
                 itens.addView(r)
-            }
+            } }
+            if (parado) desenha()
             info.text = "${musicas.size} músicas"
             if (cor == null && ini == 0) musicas.firstOrNull()?.let { Img.carrega(capaImg, it.capa) }
         }
@@ -1055,7 +1052,7 @@ class MainActivity : Activity() {
             carregando = true
             verMais.text = "Carregando…"
             thread {
-                val p = try { prox?.let { Yt.mais(it) } ?: Yt.busca(busca) } catch (_: Exception) { null }
+                val p = try { prox?.let { Yt.mais(it) } ?: Guarda.busca(busca) { l -> ui.post { poe(l) } }.let { Yt.Page(it.musicas, it.prox) } } catch (_: Exception) { null }
                 ui.post {
                     carregando = false
                     if (p != null) { prox = p.next; poe(p.list) } else if (musicas.isEmpty()) info.text = "Sem internet. Tenta de novo."
@@ -1065,7 +1062,17 @@ class MainActivity : Activity() {
             }
         }
         toque(verMais) { carrega() }
-        if (pronta != null) poe(pronta) else carrega()
+        val salva = if (pronta == null && busca != null) Guarda.le(busca) else null
+        when {
+            pronta != null -> poe(pronta)
+            salva != null -> {
+                // já estava guardada: aparece na hora; se está velha, as novas ficam prontas pra próxima vez
+                poe(salva.musicas)
+                if (Guarda.velha(salva)) Guarda.prepara(busca!!) { n -> ui.post { prox = n.prox; if (prox != null) verMais.visibility = View.VISIBLE } }
+                else { prox = salva.prox; if (prox != null) verMais.visibility = View.VISIBLE }
+            }
+            else -> carrega()
+        }
         sv.viewTreeObserver.addOnScrollChangedListener {
             if (sv.getChildAt(0).bottom - (sv.height + sv.scrollY) < d(600)) carrega()
         }

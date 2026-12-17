@@ -230,8 +230,7 @@ class MainActivity : Activity() {
     // ================================================================ navegação
     private val NAV = listOf(
         Triple(R.drawable.nav_inicio, "Início", false), Triple(R.drawable.nav_buscar, "Buscar", false),
-        Triple(R.drawable.nav_biblioteca, "Sua Biblioteca", false), Triple(R.drawable.nav_logo, "SoundBeat", false),
-        Triple(R.drawable.nav_criar, "Criar", false))
+        Triple(R.drawable.nav_biblioteca, "Sua Biblioteca", false), Triple(R.drawable.nav_logo, "SoundBeat", false))
 
     private fun montaNav() {
         // barra de baixo em azul degradê, igual ao ícone (céu azul)
@@ -241,7 +240,6 @@ class MainActivity : Activity() {
             b.addView(ImageView(this).apply { setImageResource(ic); tag = "ic" }, lp(d(if (colorido) 30 else 24), d(if (colorido) 30 else 24)).apply { gravity = Gravity.CENTER_HORIZONTAL })
             b.addView(txt(nome.uppercase(), 9.5f, NAV_APAGADO, true).apply { letterSpacing = 0.06f; gravity = Gravity.CENTER; setPadding(0, d(if (colorido) 1 else 4), 0, 0) })
             toque(b) {
-                if (i == 4) { criaPlaylist(null); return@toque }
                 while (pilha.isNotEmpty()) fechaTela(); mostraAba(i)
             }
             nav.addView(b, LinearLayout.LayoutParams(0, -1, 1f))

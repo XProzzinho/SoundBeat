@@ -426,13 +426,15 @@ class MainActivity : Activity() {
             val g = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = redondo(CARD, 18); setPadding(d(14), d(4), d(14), d(4)) }
             col.addView(g, lp(-1, -2)); return g
         }
-        fun icone(simbolo: String, c1: String, c2: String) = txt(simbolo, 17f, Color.WHITE, true).apply {
+        /** ícone desenhado (os ícones azuis do SoundBeat) */
+        fun icone(res: Int) = ImageView(this).apply { setImageResource(res); scaleType = ImageView.ScaleType.FIT_CENTER }
+        fun iconeTexto(simbolo: String, c1: String, c2: String) = txt(simbolo, 17f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER; background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor(c1), Color.parseColor(c2))).apply { cornerRadius = d(11).toFloat() }
         }
         fun linha(g: LinearLayout, ic: View, titulo: String, sub: String, direita: View? = null, corTitulo: Int = INK, f: (() -> Unit)?) {
             if (g.childCount > 0) g.addView(View(this).apply { setBackgroundColor(LINHA_SUAVE) }, lp(-1, d(1)).apply { leftMargin = d(52) })
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(12), 0, d(12)) }
-            r.addView(ic, lp(d(38), d(38)))
+            r.addView(ic, lp(d(42), d(42)))
             val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(14), 0, d(8), 0) }
             t.addView(txt(titulo, 15f, corTitulo, true))
             if (sub.isNotBlank()) t.addView(txt(sub, 12f, SOFT, linhas = 2).apply { setPadding(0, d(2), 0, 0) })
@@ -451,36 +453,36 @@ class MainActivity : Activity() {
 
         // tocar
         val gTocar = grupo("Tocar")
-        linha(gTocar, icone("▶", "#38BDF8", "#1D4ED8"), if (Fila.naTv) "Tocando no BeatTV" else "Tocar no BeatTV",
+        linha(gTocar, icone(R.drawable.sbi_tv), if (Fila.naTv) "Tocando no BeatTV" else "Tocar no BeatTV",
             if (Fila.naTv) textoTv().removePrefix("BeatTV: ") else "Manda as músicas pras TVs (precisa do BeatPlay)",
             pilulaTexto(if (Fila.naTv) "Trocar" else "Ligar")) { escolheOnde() }
-        linha(gTocar, icone("∞", "#22D3EE", "#0E7490"), "Continuar tocando sozinho",
+        linha(gTocar, icone(R.drawable.sbi_infinito), "Continuar tocando sozinho",
             if (Store.continuarSozinho) "Quando a lista acaba, toca músicas parecidas" else "Para quando a lista acaba",
             chave(Store.continuarSozinho)) { Store.continuarSozinho = !Store.continuarSozinho; mostraAba(3) }
 
         // seu som
         val gSom = grupo("Seu som")
-        linha(gSom, icone("≋", "#818CF8", "#3730A3"), "Equalizador",
+        linha(gSom, icone(R.drawable.sbi_ondas), "Equalizador",
             if (Equalizador.ligado) "Ligado · " + (Equalizador.MODOS.getOrNull(Equalizador.modo)?.first ?: "Do seu jeito") else "Grave, voz e modos Festa, Fone e Carro") { abreEqualizador() }
-        linha(gSom, icone("★", "#F472B6", "#9D174D"), "Sua retrospectiva",
+        linha(gSom, icone(R.drawable.sbi_estrela), "Sua retrospectiva",
             if (r7.minutos > 0) "Você ouviu ${tempoTxt(r7.minutos)} nesta semana" else "O que você mais ouviu na semana, no mês e no ano") { abreRetrospectiva() }
 
         // suas músicas
         val gMus = grupo("Suas músicas")
-        linha(gMus, icone("＋", "#38BDF8", "#1D4ED8"), "Criar playlist", "${Store.playlists().size} criadas · ${Store.curtidas().size} curtidas") { criaPlaylist(null) }
-        linha(gMus, icone("⇩", "#4ADE80", "#166534"), "Recebeu uma playlist?", "Coloque o código que te mandaram") { importaPlaylist() }
-        if (Conta.ligado && Conta.logado) linha(gMus, icone("☁", "#FB923C", "#9A3412"), "Salvo na sua conta",
+        linha(gMus, icone(R.drawable.sbi_criar), "Criar playlist", "${Store.playlists().size} criadas · ${Store.curtidas().size} curtidas") { criaPlaylist(null) }
+        linha(gMus, icone(R.drawable.sbi_receber), "Recebeu uma playlist?", "Coloque o código que te mandaram") { importaPlaylist() }
+        if (Conta.ligado && Conta.logado) linha(gMus, icone(R.drawable.sbi_nuvem), "Salvo na sua conta",
             if (Nuvem.ultimaVez > 0) "Salvo hoje às " + java.text.SimpleDateFormat("HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(Nuvem.ultimaVez)) + " · toque pra salvar agora"
             else "Playlists e curtidas voltam se trocar de celular",
             pilulaTexto("Salvar")) { aviso("Salvando…"); thread { val m = Nuvem.sincroniza(); ui.post { seguro { aviso(m ?: "Tudo salvo na sua conta"); if (aba == 3) mostraAba(3) } } } }
 
         // app e conta
         val gApp = grupo("App e conta")
-        linha(gApp, icone("↻", "#5AA9FF", "#1440A8"), "Atualização", "Versão $v", pilulaTexto("Procurar")) {
+        linha(gApp, icone(R.drawable.sbi_atualizar), "Atualização", "Versão $v", pilulaTexto("Procurar")) {
             escondeuUpdate = 0; aviso("Procurando versão nova…"); Updater.check(this, force = true, autoDownload = true)
         }
-        linha(gApp, icone("✎", "#A3A39A", "#3F3F3A"), "Seu nome", Store.nome.ifBlank { "Não colocado" }) { perguntaNome() }
-        if (Conta.ligado) linha(gApp, icone("⏻", "#FB7185", "#9F1239"), "Sair da conta", Conta.email, View(this), Color.parseColor("#FB7185")) {
+        linha(gApp, icone(R.drawable.sbi_nome), "Seu nome", Store.nome.ifBlank { "Não colocado" }) { perguntaNome() }
+        if (Conta.ligado) linha(gApp, icone(R.drawable.sbi_ajuda), "Sair da conta", Conta.email.ifBlank { "Entrar com outra conta" }, null, Color.parseColor("#FB7185")) {
             AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Sair da conta?")
                 .setMessage("Para voltar, é só entrar com o mesmo e-mail e senha. Suas playlists ficam salvas na conta.")
                 .setPositiveButton("Sair") { _, _ -> Conta.sair(); vaiProLogin() }.setNegativeButton("Cancelar", null).show()

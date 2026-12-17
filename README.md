@@ -4,7 +4,7 @@ App de música (busca no YouTube) que toca no celular ou manda pro BeatTV pelo B
 
 Baixar: https://github.com/XProzzinho/SoundBeat/releases/latest/download/SoundBeat.apk
 
-Login e chaves de uso: veja [docs/CHAVES.md](docs/CHAVES.md).
+Conta (e-mail e senha, sem chave) e o painel do dono: veja [docs/CONTAS.md](docs/CONTAS.md).
 
 ## Bloquear versões antigas
 

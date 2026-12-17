@@ -66,10 +66,13 @@ object Lima {
     }
 
     // ---------------------------------------------------------------- selo do tempo de uso
-    /** "VITALÍCIO", "30 DIAS", "1 DIA" ou "VENCEU" */
-    fun textoSelo(): String {
-        val dias = Conta.diasRestantes() ?: return "VITALÍCIO"
-        return when { dias <= 0 -> "VENCEU"; dias == 1 -> "1 DIA"; else -> "$dias DIAS" }
+    /** "VITALÍCIO", "1 ANO", "30 DIAS", "1 DIA" ou "VENCEU": desce um a cada dia */
+    fun textoSelo(dias: Int? = Conta.diasRestantes()): String = when {
+        dias == null -> "VITALÍCIO"
+        dias <= 0 -> "VENCEU"
+        dias == 1 -> "1 DIA"
+        dias == 365 -> "1 ANO"
+        else -> "$dias DIAS"
     }
 
     val OURO = Color.parseColor("#E9BC55")
@@ -82,16 +85,30 @@ object Lima {
         v.setCompoundDrawables(img, null, null, null); v.compoundDrawablePadding = d(c, 6); v.gravity = Gravity.CENTER_VERTICAL
     }
 
-    /** selo quadrado do canto de cima: mostra quanto tempo de uso a conta ainda tem */
-    fun selo(c: Context): TextView = etiqueta(c, textoSelo(), LIMA, 11f).apply {
-        val dias = Conta.diasRestantes()
-        val acabando = dias != null && dias <= 3
-        val cor = if (dias == null) OURO else if (acabando) Color.parseColor("#FF5A5A") else LIMA
-        setTextColor(cor)
-        if (dias == null) dourado(this, 9)
-        background = quadrado(Color.TRANSPARENT, d(c, 3f), d(c, 1), cor)
-        setPadding(d(c, 9), d(c, 6), d(c, 9), d(c, 6))
-        contentDescription = "Tempo de uso: " + Conta.prazoTexto()
+    val PRATA = Color.parseColor("#C9CDD3")
+    /** letra prateada, de metal: é a cor de quem tem prazo */
+    fun prateado(v: TextView) {
+        v.setTextColor(PRATA)
+        v.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, v.lineHeight.toFloat(), intArrayOf(Color.WHITE, Color.parseColor("#D5D8DC"), Color.parseColor("#8F959D")), null, android.graphics.Shader.TileMode.CLAMP)
+    }
+
+    /** selo quadrado do canto de cima: mostra quanto tempo de uso a conta ainda tem, e se acerta sozinho com o app aberto */
+    fun selo(c: Context): TextView = etiqueta(c, "", LIMA, 11f).apply {
+        setPadding(d(c, 9), d(c, 6), d(c, 9), d(c, 6)); pintaSelo(this)
+        val confere = object : Runnable { override fun run() { pintaSelo(this@apply); postDelayed(this, 60_000) } }
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { removeCallbacks(confere); post(confere) }
+            override fun onViewDetachedFromWindow(v: View) { removeCallbacks(confere) }
+        })
+    }
+    fun pintaSelo(v: TextView) {
+        val dias = Conta.diasRestantes(); val s = textoSelo(dias)
+        v.contentDescription = "Tempo de uso: " + Conta.prazoTexto()
+        if (v.text.toString() == s) return
+        v.text = s; v.paint.shader = null; v.setCompoundDrawables(null, null, null, null)
+        val cor = when { dias == null -> OURO; dias <= 3 -> Color.parseColor("#FF5A5A"); else -> PRATA }
+        when { dias == null -> dourado(v, 9); dias <= 3 -> v.setTextColor(cor); else -> prateado(v) }
+        v.background = quadrado(Color.TRANSPARENT, d(v.context, 3f), d(v.context, 1), cor)
     }
 
     // ---------------------------------------------------------------- faixa de gêneros correndo

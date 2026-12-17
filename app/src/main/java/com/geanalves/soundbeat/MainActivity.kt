@@ -193,6 +193,7 @@ class MainActivity : Activity() {
             letraView != null -> fechaLetra()
             player != null -> fechaPlayer()
             pilha.isNotEmpty() -> fechaTela()
+            aba == 4 -> mostraAba(3)   // Minhas músicas volta pra tela SoundBeat, de onde abriu
             aba != 0 -> mostraAba(0)
             else -> moveTaskToBack(true)   // continua tocando
         }
@@ -240,8 +241,7 @@ class MainActivity : Activity() {
     // ================================================================ navegação
     private val NAV = listOf(
         Triple(R.drawable.nav_inicio, "Início", false), Triple(R.drawable.nav_buscar, "Buscar", false),
-        Triple(R.drawable.nav_biblioteca, "Biblioteca", false), Triple(R.drawable.nav_logo, "SoundBeat", false),
-        Triple(R.drawable.nav_minhas, "Minhas músicas", false))
+        Triple(R.drawable.nav_biblioteca, "Biblioteca", false), Triple(R.drawable.nav_logo, "SoundBeat", false))
 
     private fun montaNav() {
         // barra de baixo em azul degradê, igual ao ícone (céu azul)
@@ -253,7 +253,7 @@ class MainActivity : Activity() {
             toque(b) {
                 while (pilha.isNotEmpty()) fechaTela(); mostraAba(i)
             }
-            nav.addView(b, LinearLayout.LayoutParams(0, -1, if (i == 4) 1.4f else 1f))   // o nome é maior
+            nav.addView(b, LinearLayout.LayoutParams(0, -1, 1f))
         }
         root.addView(nav, FrameLayout.LayoutParams(-1, d(66), Gravity.BOTTOM))
     }
@@ -484,6 +484,8 @@ class MainActivity : Activity() {
         // suas músicas
         val gMus = grupo("Suas músicas")
         linha(gMus, icone(R.drawable.sbi_criar), "Criar playlist", "${Store.playlists().size} criadas · ${Store.curtidas().size} curtidas") { criaPlaylist(null) }
+        // Minhas músicas saiu da barra de baixo e fica aqui
+        linha(gMus, iconeTexto("♪", "#3B82F6", "#1D4ED8"), "Minhas músicas", "As músicas do seu celular, tocam sem internet") { mostraAba(4) }
         linha(gMus, icone(R.drawable.sbi_receber), "Recebeu uma playlist?", "Coloque o código que te mandaram") { importaPlaylist() }
         if (Conta.ligado && Conta.logado) linha(gMus, icone(R.drawable.sbi_nuvem), "Salvo na sua conta",
             if (Nuvem.ultimaVez > 0) "Salvo hoje às " + java.text.SimpleDateFormat("HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(Nuvem.ultimaVez)) + " · toque pra salvar agora"

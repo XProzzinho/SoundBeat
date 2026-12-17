@@ -175,7 +175,7 @@ class PlayService : Service() {
             baixando = f.id
             thread(isDaemon = true) {
                 val b = try {
-                    URL(f.capa).openStream().use { BitmapFactory.decodeStream(it) }?.let {
+                    if (f.local) Minhas.capa(f.id) else URL(f.capa).openStream().use { BitmapFactory.decodeStream(it) }?.let {
                         val h169 = it.width * 9 / 16
                         val y0 = ((it.height - h169) / 2).coerceAtLeast(0)
                         val semFaixa = Bitmap.createBitmap(it, 0, y0, it.width, h169.coerceAtMost(it.height))

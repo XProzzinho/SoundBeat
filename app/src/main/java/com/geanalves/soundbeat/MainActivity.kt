@@ -56,7 +56,7 @@ class MainActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var root: FrameLayout
     private lateinit var pages: FrameLayout
-    private val telas = arrayOfNulls<View>(4)
+    private val telas = arrayOfNulls<View>(5)
     private var aba = 0
     private val pilha = ArrayList<View>()       // telas abertas por cima (playlist)
     private lateinit var nav: LinearLayout
@@ -155,7 +155,7 @@ class MainActivity : Activity() {
         ui.postDelayed({ if (!isFinishing) Guarda.renova() }, 4000)
     }
     override fun onPause() { super.onPause(); Conta.aberto = false; Updater.listener = null }
-    override fun onDestroy() { if (montou) { Fila.ouvintes -= ouvinte; ui.removeCallbacks(relogio) }; super.onDestroy() }
+    override fun onDestroy() { if (isFinishing) { Minhas.aoMudar = null; Minhas.aoAcabar = null }; if (montou) { Fila.ouvintes -= ouvinte; ui.removeCallbacks(relogio) }; super.onDestroy() }
 
     /** de vez em quando confere se a conta continua ativa (sem internet, deixa usar) */
     private fun checaConta() {
@@ -240,7 +240,8 @@ class MainActivity : Activity() {
     // ================================================================ navegação
     private val NAV = listOf(
         Triple(R.drawable.nav_inicio, "Início", false), Triple(R.drawable.nav_buscar, "Buscar", false),
-        Triple(R.drawable.nav_biblioteca, "Sua Biblioteca", false), Triple(R.drawable.nav_logo, "SoundBeat", false))
+        Triple(R.drawable.nav_biblioteca, "Biblioteca", false), Triple(R.drawable.nav_logo, "SoundBeat", false),
+        Triple(R.drawable.nav_minhas, "Minhas músicas", false))
 
     private fun montaNav() {
         // barra de baixo em azul degradê, igual ao ícone (céu azul)
@@ -252,14 +253,14 @@ class MainActivity : Activity() {
             toque(b) {
                 while (pilha.isNotEmpty()) fechaTela(); mostraAba(i)
             }
-            nav.addView(b, LinearLayout.LayoutParams(0, -1, 1f))
+            nav.addView(b, LinearLayout.LayoutParams(0, -1, if (i == 4) 1.4f else 1f))   // o nome é maior
         }
         root.addView(nav, FrameLayout.LayoutParams(-1, d(66), Gravity.BOTTOM))
     }
 
     private fun mostraAba(i: Int) {
         aba = i
-        if (i == 0 || i == 2 || i == 3 || telas[i] == null) telas[i] = when (i) { 0 -> telaInicio(); 1 -> telaBuscar(); 2 -> telaBiblioteca(); else -> telaSoundBeat() }
+        if (i != 1 || telas[i] == null) telas[i] = when (i) { 0 -> telaInicio(); 1 -> telaBuscar(); 2 -> telaBiblioteca(); 3 -> telaSoundBeat(); else -> telaMinhas() }
         pages.removeAllViews(); pages.addView(telas[i], FrameLayout.LayoutParams(-1, -1))
         for (k in 0 until nav.childCount) {
             val b = nav.getChildAt(k) as LinearLayout
@@ -348,7 +349,7 @@ class MainActivity : Activity() {
         fun sugestoes() {
             corpo.removeAllViews()
             val ja = Store.musicasDa(n).map { it.id }.toSet()
-            val sug = (Store.recentes() + Store.curtidas()).distinctBy { it.id }.filter { it.id !in ja }.take(20)
+            val sug = (Store.recentes() + Store.curtidas()).distinctBy { it.id }.filter { it.id !in ja }.let { l -> Minhas.lista().filter { it.id !in ja } + l.filter { !it.local } }.take(40)
             if (sug.isEmpty()) {
                 corpo.addView(txt("Busque uma música ou artista ali em cima e toque no ＋ pra pôr na playlist.", 14f, SOFT, linhas = 4).apply { setPadding(0, d(18), 0, 0) })
                 return
@@ -813,6 +814,11 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
+        if (req == 78 && res == RESULT_OK && data != null) {
+            val v = data.clipData
+            Minhas.guarda(if (v != null) (0 until v.itemCount).mapNotNull { v.getItemAt(it).uri } else listOfNotNull(data.data))
+            while (pilha.isNotEmpty()) fechaTela(); mostraAba(4); return
+        }
         if (req != 77 || res != RESULT_OK) return
         val uri = data?.data ?: return
         thread {
@@ -1095,7 +1101,7 @@ class MainActivity : Activity() {
 
     private fun menuMusica(f: Yt.Found) {
         val curtiu = Store.curtiu(f.id)
-        val ops = arrayOf("▶  Tocar agora", "⤵  Tocar a seguir", "＋  Pôr no fim da fila", if (curtiu) "♡  Tirar das curtidas" else "♥  Curtir", "♪  Pôr na playlist")
+        val ops = arrayOf("▶  Tocar agora", "⤵  Tocar a seguir", "＋  Pôr no fim da fila", if (curtiu) "♡  Tirar das curtidas" else "♥  Curtir", "♪  Pôr na playlist") + if (f.local) arrayOf("✕  Tirar de Minhas músicas") else emptyArray()
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(f.musica).setItems(ops) { _, w ->
             when (w) {
                 0 -> { Fila.tocaAgora(f); abrePlayer() }
@@ -1103,11 +1109,74 @@ class MainActivity : Activity() {
                 2 -> { Fila.adicionaFim(f); aviso("Foi pro fim da fila") }
                 3 -> { val c = Store.alternaCurtida(f); aviso(if (c) "Curtida ♥" else "Tirada das curtidas") }
                 4 -> escolhePlaylist(f)
+                5 -> apagaMinha(f)
             }
         }.show()
     }
 
     private fun aviso(s: String) = android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show()
+
+    // ================================================================ MINHAS MÚSICAS (do celular, tocam sem internet)
+    private fun telaMinhas(): View {
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(22), d(16), d(100)) }
+        sv.addView(col)
+        col.addView(txt("Minhas músicas", 23f, INK, true))
+        val sub = txt("", 13f, SOFT, linhas = 2).apply { setPadding(0, d(4), 0, d(14)) }
+        col.addView(sub)
+        // a barrinha: aparece enquanto guarda
+        val cart = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = redondo(CARD, 14, 1, Color.parseColor("#2B3A5C")); setPadding(d(14), d(12), d(14), d(14)) }
+        val ct = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cn = txt("", 14f, INK, true); val cp = txt("", 14f, ACC, true).apply { setPadding(d(10), 0, 0, 0) }
+        ct.addView(cn, LinearLayout.LayoutParams(0, -2, 1f)); ct.addView(cp); cart.addView(ct)
+        val barra = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progressTintList = android.content.res.ColorStateList.valueOf(ACC); progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#3A3A36")) }
+        cart.addView(barra, lp(-1, d(10)).apply { topMargin = d(10) })
+        val cq = txt("", 12f, SOFT).apply { setPadding(0, d(6), 0, 0) }; cart.addView(cq)
+        col.addView(cart, lp(-1, -2).apply { bottomMargin = d(12) })
+        val por = txt("＋  Pôr músicas do celular", 15f, Color.WHITE, true).apply { gravity = Gravity.CENTER; background = Lima.degrade(d(99).toFloat()); setPadding(0, d(14), 0, d(14)) }
+        toque(por) {
+            if (Minhas.guardando) { aviso("Espera terminar de guardar essas"); return@toque }
+            try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 78) }
+            catch (_: Exception) { aviso("Não achei os arquivos do celular") }
+        }
+        col.addView(por, lp(-1, -2))
+        val itens = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(itens, lp(-1, -2).apply { topMargin = d(14) })
+        fun lista() {
+            val l = Minhas.lista()
+            sub.text = if (l.isEmpty()) "Tocam sem internet." else (if (l.size == 1) "1 música" else "${l.size} músicas") + " · ${(Minhas.tamanho() / 1_048_576).coerceAtLeast(1)} MB · tocam sem internet"
+            itens.removeAllViews()
+            if (l.isEmpty()) {
+                if (!Minhas.guardando) itens.addView(txt("Ponha aqui as músicas que você já tem baixadas no celular, tipo MP3. Elas ficam guardadas no app e tocam até sem internet.", 14f, SOFT, linhas = 5).apply { gravity = Gravity.CENTER; setPadding(d(10), d(30), d(10), 0) })
+                return
+            }
+            val bts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            bts.addView(txt("⤨  Aleatório", 14f, INK, true).apply { setPadding(d(16), d(10), d(16), d(10)); background = redondo(CHIP, 99); toque(this) { Fila.aleatorio = true; Fila.toca(l, l.indices.random(), "Minhas músicas"); if (!Fila.naTv) abrePlayer() } })
+            bts.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            bts.addView(txt("▶", 22f, Color.WHITE, true).apply { gravity = Gravity.CENTER; background = Lima.degrade(d(99).toFloat()); toque(this) { Fila.aleatorio = false; Fila.toca(l, 0, "Minhas músicas"); if (!Fila.naTv) abrePlayer() } }, lp(d(52), d(52)))
+            itens.addView(bts, lp(-1, -2).apply { bottomMargin = d(8) })
+            l.forEachIndexed { i, f -> itens.addView(linhaMusica(f) { Fila.toca(l, i, "Minhas músicas"); if (!Fila.naTv) abrePlayer() }) }
+        }
+        fun pinta() {
+            cart.visibility = if (Minhas.guardando) View.VISIBLE else View.GONE
+            cn.text = Minhas.nome.ifBlank { "Preparando…" }; cp.text = "${Minhas.porcento}%"; barra.progress = Minhas.porcento
+            cq.text = "Guardando ${Minhas.atual} de ${Minhas.total}"
+        }
+        Minhas.aoMudar = { nova -> seguro { pinta(); if (nova) lista() } }
+        Minhas.aoAcabar = { ok, ja, ruim, cheio -> seguro {
+            aviso(listOfNotNull(if (ok == 1) "1 música guardada" else if (ok > 1) "$ok músicas guardadas" else null, if (ja == 1) "1 já estava aqui" else if (ja > 1) "$ja já estavam aqui" else null,
+                if (ruim == 0) null else if (cheio) "o celular está sem espaço" else if (ruim == 1) "1 não deu pra usar" else "$ruim não deram pra usar").joinToString(" · ").replaceFirstChar { it.uppercase() })
+        } }
+        pinta(); lista()
+        return sv
+    }
+    private fun apagaMinha(f: Yt.Found) {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Tirar “${f.musica}”?")
+            .setMessage("Ela sai do SoundBeat e das suas playlists. O arquivo original do celular não é apagado.")
+            .setPositiveButton("Tirar") { _, _ -> Minhas.apaga(f.id); Fila.apagada(f.id); if (aba == 4) mostraAba(4); aviso("Tirada de Minhas músicas") }
+            .setNegativeButton("Cancelar", null).show()
+    }
 
     // ================================================================ BUSCAR
     private fun telaBuscar(): View {
@@ -1285,8 +1354,8 @@ class MainActivity : Activity() {
 
     // ================================================================ COMPARTILHAR / IMPORTAR PLAYLIST
     private fun compartilhaPlaylist(n: String) {
-        val l = Store.musicasDa(n)
-        if (l.isEmpty()) { aviso("Põe músicas na playlist antes de compartilhar"); return }
+        val l = Store.musicasDa(n).filter { !it.local }   // os arquivos do celular não vão junto
+        if (l.isEmpty()) { aviso(if (Store.musicasDa(n).isEmpty()) "Põe músicas na playlist antes de compartilhar" else "As de Minhas músicas ficam só no seu celular"); return }
         if (!Conta.ligado || !Conta.logado) { aviso("Entre na sua conta pra compartilhar"); return }
         aviso("Criando o código…")
         thread {
@@ -1800,7 +1869,7 @@ class MainActivity : Activity() {
         p.findViewWithTag<View>("vol").visibility = if (Fila.naTv && Tv.ligado) View.VISIBLE else View.GONE
         // vídeo x áudio (na TV o celular não toca, então não tem vídeo aqui). Se der erro, fica só a capa: nunca fecha o app.
         seguro {
-            val verVideo = modoVideo && !Fila.naTv
+            val verVideo = modoVideo && !Fila.naTv && !f.local
             val quadro = p.findViewWithTag<FrameLayout>("quadro")
             if (verVideo && quadro != null) {
                 pCapa?.visibility = View.GONE; quadro.visibility = View.VISIBLE; Celular.mostraVideo(quadro)
@@ -1808,7 +1877,7 @@ class MainActivity : Activity() {
                 Celular.escondeVideo(); quadro?.visibility = View.GONE; pCapa?.visibility = View.VISIBLE
             }
             p.findViewWithTag<TextView>("modo")?.apply {
-                visibility = if (Fila.naTv) View.GONE else View.VISIBLE
+                visibility = if (Fila.naTv || f.local) View.GONE else View.VISIBLE
                 text = if (modoVideo) "♪   Mudar para áudio" else "▶   Mudar para vídeo"
             }
         }
@@ -1838,7 +1907,7 @@ class MainActivity : Activity() {
         val relRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         rel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(relRow) })
         ex.addView(rel, lp(-1, -2).apply { bottomMargin = d(14) })
-        thread {
+        if (!f.local) thread {
             var l = try { Yt.relacionados(id) } catch (_: Exception) { emptyList() }
             if (l.size < 3) l = try { Yt.busca("${f.artista} músicas").list } catch (_: Exception) { emptyList() }
             val lista = l.filter { it.id != id }.take(15)
@@ -2006,6 +2075,7 @@ class MainActivity : Activity() {
 
     private fun compartilha() {
         val f = Fila.atual ?: return
+        if (f.local) { aviso("Essa música é um arquivo do seu celular, não tem link"); return }
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, "${f.musica} · ${f.artista}\nhttps://youtu.be/${f.id}"), "Compartilhar música"))
     }

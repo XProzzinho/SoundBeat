@@ -49,9 +49,28 @@ object Fila {
 
     fun toca(l: List<Yt.Found>, inicio: Int, de: String) {
         if (l.isEmpty()) return
+        if (naTv && l.any { it.local }) {
+            // as do celular não vão pra TV: manda só as outras
+            if (l[inicio].local) { soNoCelular(); return }
+            val so = l.filter { !it.local }; toca(so, so.indexOfFirst { it.id == l[inicio].id }, de); return
+        }
         lista = l.toMutableList(); origem = de; continuacao = ""
         if (aleatorio) { val f = lista.removeAt(inicio); lista.shuffle(); lista.add(0, f); idx = 0 } else idx = inicio
         tocaAtual()
+    }
+
+    private fun diz(s: String) = android.widget.Toast.makeText(app, s, android.widget.Toast.LENGTH_LONG).show()
+    private fun soNoCelular() = diz("Essa música é do seu celular e não vai pra TV. Toque no celular pra ouvir.")
+    private fun semInternet(): Boolean = try { app.getSystemService(android.net.ConnectivityManager::class.java).let { m -> m.getNetworkCapabilities(m.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) != true } } catch (_: Exception) { false }
+    /** apagou uma das Minhas músicas: sai da fila também */
+    fun apagada(id: String) {
+        if (atual?.id == id) {
+            val tocava = tocando
+            Celular.para(); lista.removeAt(idx); if (idx >= lista.size) idx = lista.size - 1
+            if (atual != null && tocava) tocaAtual()
+        }
+        lista.indices.reversed().filter { lista[it].id == id }.forEach { lista.removeAt(it); if (it < idx) idx-- }
+        avisa(); PlayService.atualiza(app)
     }
 
     fun tocaAgora(f: Yt.Found, de: String = "Busca") {
@@ -59,14 +78,15 @@ object Fila {
         toca(listOf(f), 0, de)
     }
 
-    fun adicionaProxima(f: Yt.Found) { if (idx < 0) { tocaAgora(f); return }; lista.add(idx + 1, f); if (naTv) Tv.poe(listOf(f), true); avisa() }
-    fun adicionaFim(f: Yt.Found) { if (idx < 0) { tocaAgora(f); return }; lista.add(f); if (naTv) Tv.poe(listOf(f)); avisa() }
+    fun adicionaProxima(f: Yt.Found) { if (naTv && f.local) { soNoCelular(); return }; if (idx < 0) { tocaAgora(f); return }; lista.add(idx + 1, f); if (naTv) Tv.poe(listOf(f), true); avisa() }
+    fun adicionaFim(f: Yt.Found) { if (naTv && f.local) { soNoCelular(); return }; if (idx < 0) { tocaAgora(f); return }; lista.add(f); if (naTv) Tv.poe(listOf(f)); avisa() }
 
     // ---- continua sozinha: quando a fila está acabando, põe músicas parecidas
     var continuacao = ""; private set
     private var completando = false
     private fun completa() {
         val base = atual ?: return
+        if (base.local) return   // Minhas músicas: toca só as da pessoa
         if (completando || idx < lista.size - 2 || !Store.continuarSozinho) return
         completando = true
         kotlin.concurrent.thread {
@@ -110,7 +130,12 @@ object Fila {
     }
 
     private fun tocaAtual() {
-        val f = atual ?: return
+        var f = atual ?: return
+        if (!naTv && !f.local && semInternet()) {
+            // sem internet: pula pra próxima que está no celular
+            val i = (idx + 1 until lista.size).firstOrNull { lista[it].local }
+            if (i != null) { idx = i; f = lista[i] } else diz("Sem internet. As de Minhas músicas tocam assim mesmo.")
+        }
         Store.tocou(f)
         if (naTv) { Tv.toca(lista.drop(idx).take(40)); Celular.para() } else Celular.toca(f.id)
         PlayService.liga(app)
@@ -151,6 +176,13 @@ object Fila {
         if (on) Tv.liga(app)
         if (on) {
             Tv.ativa(true)
+            if (lista.any { it.local }) {
+                // pra TV vão só as do YouTube, a partir da que estava tocando
+                if (atual?.local == true) diz("As de Minhas músicas tocam só no celular.")
+                val antes = lista.take(idx.coerceAtLeast(0)).count { !it.local }
+                lista = lista.filter { !it.local }.toMutableList(); idx = if (lista.isEmpty()) -1 else antes.coerceAtMost(lista.size - 1)
+                Celular.para()
+            }
             if (atual != null) {
                 Celular.pausa(); Celular.para()
                 Tv.toca(lista.drop(idx).take(40))

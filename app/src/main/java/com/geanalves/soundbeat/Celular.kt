@@ -16,9 +16,13 @@ import android.widget.FrameLayout
 object Celular {
     private val ui = Handler(Looper.getMainLooper())
     private var web: FundoWebView? = null
-    var estado = -1; private set      // -1 nada, 0 acabou, 1 tocando, 2 pausado, 3 carregando
-    var pos = 0L; private set
-    var dur = 0L; private set
+    private var web0 = -1             // o estado do YouTube
+    /** tocando um arquivo do celular (Minhas músicas) em vez do YouTube */
+    private var local = false
+    val estado: Int get() = if (local) Minhas.estado else web0      // -1 nada, 0 acabou, 1 tocando, 2 pausado, 3 carregando
+    private var pos0 = 0L; private var dur0 = 0L
+    val pos: Long get() = if (local) Minhas.pos else pos0
+    val dur: Long get() = if (local) Minhas.dur else dur0
     var aoMudar: (() -> Unit)? = null
     var aoAcabar: (() -> Unit)? = null
     var aoErro: ((Int) -> Unit)? = null
@@ -76,20 +80,30 @@ object Celular {
     private fun js(s: String) = ui.post { web?.evaluateJavascript(s, null) }
     private var carregou = false
     private var pendente: String? = null
-    fun toca(id: String) { pos = 0; dur = 0; estado = 3; if (carregou) js("load('$id')") else pendente = id; aoMudar?.invoke() }
-    fun play() = js("play()")
-    fun pausa() = js("pause()")
-    fun vai(ms: Long) { pos = ms; js("seek(${ms / 1000.0})") }
-    fun para() { estado = -1; js("stopVideo()") }
+    fun toca(id: String) {
+        if (id.startsWith(Minhas.MARCA)) {
+            if (web0 != -1) { web0 = -1; js("stopVideo()") }; pendente = null
+            local = true
+            Minhas.toca(id, { s -> if (s == 0) aoAcabar?.invoke(); aoMudar?.invoke() }) { aoErro?.invoke(0) }
+            aoMudar?.invoke(); return
+        }
+        if (local) { local = false; Minhas.para() }
+        pos0 = 0; dur0 = 0; web0 = 3; if (carregou) js("load('$id')") else pendente = id; aoMudar?.invoke()
+    }
+    fun play() { if (local) Minhas.play() else js("play()") }
+    fun pausa() { if (local) Minhas.pausa() else js("pause()") }
+    fun vai(ms: Long) { if (local) Minhas.vai(ms) else { pos0 = ms; js("seek(${ms / 1000.0})") } }
+    fun para() { if (local) { local = false; Minhas.para() }; web0 = -1; js("stopVideo()") }
 
     private class Ponte {
         @JavascriptInterface fun pronto() {}
         @JavascriptInterface fun estado(s: Int) = ui.post {
-            estado = s
+            if (local) return@post   // aviso atrasado do YouTube: agora quem toca é o arquivo
+            web0 = s
             if (s == 0) aoAcabar?.invoke()
             aoMudar?.invoke()
         }
-        @JavascriptInterface fun tempo(p: Long, d: Long) = ui.post { if (estado == 1 || estado == 2) { pos = p; if (d > 0) dur = d } }
-        @JavascriptInterface fun erro(c: Int) = ui.post { aoErro?.invoke(c) }
+        @JavascriptInterface fun tempo(p: Long, d: Long) = ui.post { if (web0 == 1 || web0 == 2) { pos0 = p; if (d > 0) dur0 = d } }
+        @JavascriptInterface fun erro(c: Int) = ui.post { if (!local) aoErro?.invoke(c) }
     }
 }

@@ -23,7 +23,9 @@ object Yt {
         }
         val musica: String get() = partes.first
         val artista: String get() = partes.second
-        val capa: String get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+        /** é um arquivo do celular (Minhas músicas), não do YouTube */
+        val local: Boolean get() = id.startsWith(Minhas.MARCA)
+        val capa: String get() = if (local) id else "https://i.ytimg.com/vi/$id/hqdefault.jpg"
         fun json() = JSONObject().put("id", id).put("t", title).put("c", channel).put("d", durMs)
         companion object {
             private val LIXO = Regex("""(?i)\s*(clipe|v[ií]deo|video)\s*(oficial|official)?\s*|\s*(official\s*(music\s*)?video|lyric(s)?\s*video|visualizer|[aá]udio oficial|letra)\s*""")

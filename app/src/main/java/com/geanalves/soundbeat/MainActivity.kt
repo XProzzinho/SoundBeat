@@ -412,10 +412,10 @@ class MainActivity : Activity() {
         val nums = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun numero(valor: String, nome: String, f: () -> Unit) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = redondo(CARD, 16); setPadding(d(12), d(12), d(12), d(12))
-            addView(txt(valor, 19f, INK, true)); addView(txt(nome, 11f, SOFT, linhas = 2))
+            addView(txt(valor, 19f, INK, true)); addView(txt(nome, 11f, SOFT).apply { setPadding(0, d(2), 0, 0) })
             toque(this, f)
         }
-        nums.addView(numero(if (r7.minutos > 0) tempoTxt(r7.minutos) else "0 min", "ouvidos em 7 dias") { abreRetrospectiva() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(8) })
+        nums.addView(numero(when { r7.minutos < 60 -> "${r7.minutos} min"; r7.minutos % 60 == 0 -> "${r7.minutos / 60} h"; else -> "${r7.minutos / 60}h${"%02d".format(r7.minutos % 60)}" }, "ouvidos em 7 dias") { abreRetrospectiva() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(8) })
         nums.addView(numero("${Store.playlists().size}", "playlists") { mostraAba(2) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(8) })
         nums.addView(numero("${Store.curtidas().size}", "curtidas") { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8")) }, LinearLayout.LayoutParams(0, -2, 1f))
         col.addView(nums, lp(-1, -2).apply { topMargin = d(10) })
@@ -451,7 +451,7 @@ class MainActivity : Activity() {
 
         // tocar
         val gTocar = grupo("Tocar")
-        linha(gTocar, icone("📺", "#38BDF8", "#1D4ED8"), if (Fila.naTv) "Tocando no BeatTV" else "Tocar no BeatTV",
+        linha(gTocar, icone("▶", "#38BDF8", "#1D4ED8"), if (Fila.naTv) "Tocando no BeatTV" else "Tocar no BeatTV",
             if (Fila.naTv) textoTv().removePrefix("BeatTV: ") else "Manda as músicas pras TVs (precisa do BeatPlay)",
             pilulaTexto(if (Fila.naTv) "Trocar" else "Ligar")) { escolheOnde() }
         linha(gTocar, icone("∞", "#22D3EE", "#0E7490"), "Continuar tocando sozinho",
@@ -460,7 +460,7 @@ class MainActivity : Activity() {
 
         // seu som
         val gSom = grupo("Seu som")
-        linha(gSom, icone("🎚", "#818CF8", "#3730A3"), "Equalizador",
+        linha(gSom, icone("≋", "#818CF8", "#3730A3"), "Equalizador",
             if (Equalizador.ligado) "Ligado · " + (Equalizador.MODOS.getOrNull(Equalizador.modo)?.first ?: "Do seu jeito") else "Grave, voz e modos Festa, Fone e Carro") { abreEqualizador() }
         linha(gSom, icone("★", "#F472B6", "#9D174D"), "Sua retrospectiva",
             if (r7.minutos > 0) "Você ouviu ${tempoTxt(r7.minutos)} nesta semana" else "O que você mais ouviu na semana, no mês e no ano") { abreRetrospectiva() }
@@ -480,7 +480,7 @@ class MainActivity : Activity() {
             escondeuUpdate = 0; aviso("Procurando versão nova…"); Updater.check(this, force = true, autoDownload = true)
         }
         linha(gApp, icone("✎", "#A3A39A", "#3F3F3A"), "Seu nome", Store.nome.ifBlank { "Não colocado" }) { perguntaNome() }
-        if (Conta.ligado) linha(gApp, icone("⎋", "#FB7185", "#9F1239"), "Sair da conta", Conta.email, View(this), Color.parseColor("#FB7185")) {
+        if (Conta.ligado) linha(gApp, icone("⏻", "#FB7185", "#9F1239"), "Sair da conta", Conta.email, View(this), Color.parseColor("#FB7185")) {
             AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Sair da conta?")
                 .setMessage("Para voltar, é só entrar com o mesmo e-mail e senha. Suas playlists ficam salvas na conta.")
                 .setPositiveButton("Sair") { _, _ -> Conta.sair(); vaiProLogin() }.setNegativeButton("Cancelar", null).show()

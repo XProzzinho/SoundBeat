@@ -40,6 +40,11 @@ class MainActivity : Activity() {
     private val INK = Color.parseColor("#F5F5F0")
     private val SOFT = Color.parseColor("#A3A39A")
     private val ACC = Lima.LIMA
+    // azuis da barra de baixo (os mesmos do ícone novo)
+    private val NAV_AZUL1 = Color.parseColor("#0B1A4A")
+    private val NAV_AZUL2 = Color.parseColor("#1440A8")
+    private val NAV_AZUL3 = Color.parseColor("#1D4ED8")
+    private val NAV_APAGADO = Color.parseColor("#A9C2F2")
     private val ROXO = Color.parseColor("#3B82F6")
     private val AZUL = Color.parseColor("#1D4ED8")
     private val GENEROS = listOf(
@@ -79,7 +84,7 @@ class MainActivity : Activity() {
         if (!Conta.liberado()) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
         montou = true
         Store.init(this); Fila.init(this)
-        window.statusBarColor = BG; window.navigationBarColor = BG
+        window.statusBarColor = BG; window.navigationBarColor = NAV_AZUL2
         root = FrameLayout(this).apply { setBackgroundColor(BG) }
         Celular.prende(root)
         pages = FrameLayout(this)
@@ -189,11 +194,12 @@ class MainActivity : Activity() {
         Triple(R.drawable.nav_criar, "Criar", false))
 
     private fun montaNav() {
-        nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = android.graphics.drawable.LayerDrawable(arrayOf<android.graphics.drawable.Drawable>(android.graphics.drawable.ColorDrawable(Lima.LINHA), android.graphics.drawable.InsetDrawable(android.graphics.drawable.ColorDrawable(BG), 0, d(1), 0, 0))); gravity = Gravity.CENTER_VERTICAL }
+        // barra de baixo em azul degradê, igual ao ícone (céu azul)
+        nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(NAV_AZUL1, NAV_AZUL2, NAV_AZUL3)); gravity = Gravity.CENTER_VERTICAL }
         NAV.forEachIndexed { i, (ic, nome, colorido) ->
             val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; tag = i }
             b.addView(ImageView(this).apply { setImageResource(ic); tag = "ic" }, lp(d(if (colorido) 30 else 24), d(if (colorido) 30 else 24)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-            b.addView(txt(nome.uppercase(), 9.5f, SOFT, true).apply { letterSpacing = 0.06f; gravity = Gravity.CENTER; setPadding(0, d(if (colorido) 1 else 4), 0, 0) })
+            b.addView(txt(nome.uppercase(), 9.5f, NAV_APAGADO, true).apply { letterSpacing = 0.06f; gravity = Gravity.CENTER; setPadding(0, d(if (colorido) 1 else 4), 0, 0) })
             toque(b) {
                 if (i == 4) { criaPlaylist(null); return@toque }
                 while (pilha.isNotEmpty()) fechaTela(); mostraAba(i)
@@ -210,8 +216,8 @@ class MainActivity : Activity() {
         for (k in 0 until nav.childCount) {
             val b = nav.getChildAt(k) as LinearLayout
             val on = k == i
-            (b.getChildAt(0) as ImageView).apply { if (NAV[k].third) alpha = if (on) 1f else 0.6f else { setColorFilter(if (on) ACC else SOFT); alpha = 1f } }
-            (b.getChildAt(1) as TextView).setTextColor(if (on) ACC else SOFT)
+            (b.getChildAt(0) as ImageView).apply { if (NAV[k].third) alpha = if (on) 1f else 0.75f else { setColorFilter(if (on) Color.WHITE else NAV_APAGADO); alpha = 1f } }
+            (b.getChildAt(1) as TextView).setTextColor(if (on) Color.WHITE else NAV_APAGADO)
         }
     }
 

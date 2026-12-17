@@ -2161,12 +2161,13 @@ class MainActivity : Activity() {
     // ================================================================ CONNECT (onde tocar: celular / BeatTV / Bluetooth)
     private fun escolheOnde() {
         if (Tv.instalado(this)) Tv.liga(this)
-        gaveta(0.68) { g, fecha ->
+        gaveta(0.82) { g, fecha ->
             val sv = ScrollView(this); val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             sv.addView(col); g.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
             col.addView(txt("Connect", 24f, INK, true).apply { setPadding(d(4), 0, 0, d(14)) })
             val f = Fila.atual
-            val tocandoTxt = if (f != null) "${f.musica} — ${f.artista}" else ""
+            val tocandoTxt = if (Fila.naTv && Tv.id.isNotEmpty() && Fila.lista.none { it.id == Tv.id }) Tv.titulo   // pedido da festa
+                else if (f != null) "${f.musica} — ${f.artista}" else ""
             fun icone(res: Int, cor: Int?, tam: Int) = ImageView(this).apply { setImageResource(res); if (cor != null) setColorFilter(cor) }.let { it to tam }
             // cartão do aparelho que está tocando agora
             fun cartao(nome: String, sub: String, ic: Int) = LinearLayout(this).apply {
@@ -2218,6 +2219,7 @@ class MainActivity : Activity() {
                 v.addView(vb("🔉  Mais baixo", -5), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(10) }); v.addView(vb("🔊  Mais alto", 5), LinearLayout.LayoutParams(0, -2, 1f))
                 col.addView(v)
             }
+            col.addView(cartaoFesta { fecha(); ui.postDelayed({ if (!isFinishing) escolheOnde() }, 260) })
             col.addView(txt("Outros aparelhos", 15f, SOFT, true).apply { setPadding(d(6), d(22), 0, d(4)) })
             col.addView(linha(R.drawable.cn_caixa, "Caixinha ou fone Bluetooth", "Conecte no celular que o som sai nela", null) {
                 try { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } catch (_: Exception) {}; fecha() })
@@ -2225,10 +2227,69 @@ class MainActivity : Activity() {
             g.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = redondo(Color.parseColor("#2E2E2E"), 12); setPadding(0, d(14), 0, d(14))
                 addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.cn_bt) }, lp(d(30), d(30)))
-                addView(txt("Encontre dispositivos Bluetooth", 14f, INK).apply { setPadding(0, d(8), 0, 0) })
+                addView(txt("Encontre dispositivos Bluetooth", 14f, INK).apply { gravity = Gravity.CENTER; setPadding(0, d(8), 0, 0) })
                 toque(this) { try { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } catch (_: Exception) {}; fecha() }
             }, lp(-1, -2).apply { topMargin = d(10) })
         }
+    }
+
+    /** modo festa: QR code na TV e os amigos pedem música pelo celular deles */
+    private fun cartaoFesta(reabre: () -> Unit): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var visto = ""
+        fun baixaBeatPlay() = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/XProzzinho/Trasmiplay/releases/latest/download/Transmiplay.apk")))
+        fun botao(s: String, fundo: android.graphics.drawable.Drawable, cor: Int, f: () -> Unit) = txt(s, 16f, cor, true).apply {
+            gravity = Gravity.CENTER; background = fundo; setPadding(d(8), d(13), d(8), d(13)); toque(this, f)
+        }
+        fun mostra() {
+            val instalado = Tv.instalado(this)
+            val chave = "$instalado|${Tv.ligado}|${Tv.erro}|${Tv.festa}|${Tv.festaUrl}|${Tv.pedidos}|${Tv.tvs.size}"
+            if (chave == visto) return
+            visto = chave
+            box.removeAllViews()
+            box.addView(txt("Festa", 15f, SOFT, true).apply { setPadding(d(6), d(22), 0, d(8)) })
+            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = redondo(Color.parseColor("#333333"), 22); setPadding(d(20), d(16), d(20), d(18)) }
+            val ligada = instalado && Tv.ligado && Tv.festa == true
+            c.addView(txt(if (ligada) "Festa ligada" else "Modo festa", 18f, INK, true))
+            c.addView(txt(when {
+                !instalado -> "Instale o BeatPlay pra fazer a festa na TV."
+                Tv.erro.isNotEmpty() -> Tv.erro
+                !Tv.ligado -> "Conectando no BeatPlay…"
+                Tv.festa == null -> "Atualize o BeatPlay pra começar a festa por aqui."
+                ligada && Tv.tvs.isEmpty() -> "Abra o BeatTV na TV pra aparecer o QR code."
+                ligada && Tv.pedidos > 0 -> if (Tv.pedidos == 1) "1 pedido de amigo na fila. Ele toca antes da sua playlist." else "${Tv.pedidos} pedidos de amigos na fila. Eles tocam antes da sua playlist."
+                ligada -> "Os amigos leem o QR code na TV e pedem música. Os pedidos tocam antes da sua playlist."
+                else -> "Os amigos no mesmo Wi-Fi leem o QR code na TV e pedem música pelo celular deles."
+            }, 14f, SOFT, linhas = 3).apply { setPadding(0, d(4), 0, d(14)) }, lp(-1, -2))
+            when {
+                !instalado -> c.addView(botao("Instalar o BeatPlay", Lima.degrade(d(99).toFloat()), Color.WHITE) { baixaBeatPlay() }, lp(-1, -2))
+                !Tv.ligado -> {}
+                Tv.festa == null -> c.addView(botao("Atualizar o BeatPlay", Lima.degrade(d(99).toFloat()), Color.WHITE) { baixaBeatPlay() }, lp(-1, -2))
+                ligada -> {
+                    val l = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    if (Tv.festaUrl.isNotEmpty()) l.addView(botao("Mandar link", Lima.degrade(d(99).toFloat()), Color.WHITE) {
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, "Põe sua música na festa (no mesmo Wi-Fi): ${Tv.festaUrl}"), "Mandar o link"))
+                    }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(10) })
+                    l.addView(botao("Encerrar", redondo(Color.parseColor("#454545"), 99), INK) { Tv.festa(false); aviso("Festa encerrada") }, LinearLayout.LayoutParams(0, -2, 1f))
+                    c.addView(l, lp(-1, -2))
+                }
+                else -> c.addView(botao("Começar a festa", Lima.degrade(d(99).toFloat()), Color.WHITE) {
+                    Tv.festa(true)
+                    if (!Fila.naTv) { Fila.mandaPraTv(true); mostraAba(aba); reabre() }   // a festa é na TV: a música vai junto
+                    aviso(if (Tv.tvs.isEmpty()) "Festa ligada! Abra o BeatTV na TV" else "Festa ligada! O QR code está na TV")
+                }, lp(-1, -2))
+            }
+            box.addView(c, lp(-1, -2))
+        }
+        // enquanto a gaveta está aberta, acompanha o BeatPlay
+        val ouvinte = { mostra() }
+        box.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { Fila.ouvintes.add(ouvinte); mostra() }
+            override fun onViewDetachedFromWindow(v: View) { Fila.ouvintes.remove(ouvinte) }
+        })
+        mostra()
+        return box
     }
 
     // ================================================================ nome + atualização

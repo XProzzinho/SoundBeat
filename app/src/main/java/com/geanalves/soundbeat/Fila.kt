@@ -119,6 +119,8 @@ object Fila {
     }
 
     fun proxima(sozinha: Boolean = false) {
+        // na festa, se tem pedido de amigo esperando, ele é o próximo
+        if (naTv && !sozinha && Tv.ligado && Tv.pedidos > 0) { Tv.proximaDaTv(); return }
         if (lista.isEmpty()) return
         if (idx + 1 < lista.size) idx++ else if (repetir == 1 || !sozinha) idx = 0 else { avisa(); return }
         tocaAtual()

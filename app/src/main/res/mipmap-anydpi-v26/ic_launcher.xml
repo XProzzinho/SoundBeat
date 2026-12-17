@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ícone do SoundBeat: céu estrelado em azul degradê com o fone branco na frente, sem o nome -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_fundo" />
+    <foreground android:drawable="@drawable/ic_frente" />
+</adaptive-icon>

@@ -220,6 +220,16 @@ class MainActivity : Activity() {
     private fun fmt(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "%d:%02d".format(s / 60, s % 60) }
 
     /** quadrado colorido com o nome (capa dos mixes) */
+    /** ícone das Músicas curtidas (coração azul com fone) sobre fundo azul escuro */
+    private fun iconeCurtidas(raio: Int, margem: Int) = FrameLayout(this).apply {
+        background = degrade(Color.parseColor("#0B1A4A"), Color.parseColor("#020617"), raio)
+        arredonda(this, raio)
+        addView(ImageView(this@MainActivity).apply { setImageResource(R.drawable.curtidas_icone); scaleType = ImageView.ScaleType.FIT_CENTER },
+            FrameLayout.LayoutParams(-1, -1).apply { setMargins(d(margem), d(margem), d(margem), d(margem)) })
+    }
+
+    private fun abreCurtidas() = abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8"), icone = true)
+
     private fun blocoCor(nome: String, c1: String, c2: String, r: Int, tam: Float = 15f) = FrameLayout(this).apply {
         background = degrade(Color.parseColor(c1), Color.parseColor(c2), r)
         addView(txt(nome, tam, Color.WHITE, true).apply { gravity = Gravity.CENTER; setShadowLayer(d(4f), 0f, d(1f), Color.argb(120, 0, 0, 0)) },
@@ -421,7 +431,7 @@ class MainActivity : Activity() {
         }
         nums.addView(numero(when { r7.minutos < 60 -> "${r7.minutos} min"; r7.minutos % 60 == 0 -> "${r7.minutos / 60} h"; else -> "${r7.minutos / 60}h${"%02d".format(r7.minutos % 60)}" }, "ouvidos em 7 dias") { abreRetrospectiva() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(8) })
         nums.addView(numero("${Store.playlists().size}", "playlists") { mostraAba(2) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(8) })
-        nums.addView(numero("${Store.curtidas().size}", "curtidas") { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8")) }, LinearLayout.LayoutParams(0, -2, 1f))
+        nums.addView(numero("${Store.curtidas().size}", "curtidas") { abreCurtidas() }, LinearLayout.LayoutParams(0, -2, 1f))
         col.addView(nums, lp(-1, -2).apply { topMargin = d(10) })
 
         // ---- grupos de opções (linhas com ícone, como nos ajustes do celular)
@@ -564,7 +574,7 @@ class MainActivity : Activity() {
                 background = if (i == 0) Lima.degrade(d(4f)) else Lima.quadrado(CHIP, d(4f), d(1), Lima.LINHA)
                 setPadding(d(14), d(9), d(14), d(9))
             }
-            toque(p) { when (i) { 1 -> abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8")); 2 -> abreLista("Tocadas recentemente", null, Store.recentes()); 3 -> mostraAba(2) } }
+            toque(p) { when (i) { 1 -> abreCurtidas(); 2 -> abreLista("Tocadas recentemente", null, Store.recentes()); 3 -> mostraAba(2) } }
             pills.addView(p, lp(-2, -2).apply { rightMargin = d(8) })
         }
         col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; tag = "inicioPilulas"; addView(pills) }, lp(-1, -2))
@@ -583,8 +593,8 @@ class MainActivity : Activity() {
         class Atalho(val nome: String, val capa: () -> View, val abre: () -> Unit)
         val atalhos = ArrayList<Atalho>()
         if (Store.curtidas().isNotEmpty()) atalhos += Atalho("Músicas curtidas", {
-            FrameLayout(this).apply { background = Lima.degrade(0f, GradientDrawable.Orientation.TL_BR); addView(txt("♥", 22f, Color.WHITE).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1)) }
-        }) { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8")) }
+            iconeCurtidas(0, 3)
+        }) { abreCurtidas() }
         Store.playlists().filter { Store.musicasDa(it).isNotEmpty() }.take(3).forEach { n -> atalhos += Atalho(n, { mosaico(n) }) { abrePlaylist(n) } }
         // playlist pronta com as 15 músicas já escolhidas (a capa é a da primeira música)
         atalhos += Atalho(Prontas.SAMBA_PAGODE_NOME, {
@@ -975,7 +985,7 @@ class MainActivity : Activity() {
 
     // ================================================================ LISTA (playlist / mix / artista)
     private fun abreLista(nome: String, busca: String?, pronta: List<Yt.Found>?, cor: Triple<String, String, String>? = null,
-                          playlist: String? = null, anima: Boolean = true) {
+                          playlist: String? = null, anima: Boolean = true, icone: Boolean = false) {
         val musicas = ArrayList<Yt.Found>()
         var prox: String? = null
         var carregando = false
@@ -987,7 +997,7 @@ class MainActivity : Activity() {
         col.addView(top)
         val g = cor ?: GENEROS[Math.floorMod(nome.hashCode(), GENEROS.size)]
         val capa = FrameLayout(this)
-        capa.addView(blocoCor(nome.removeSuffix(" Mix"), g.second, g.third, 14, 26f), FrameLayout.LayoutParams(-1, -1))
+        capa.addView(if (icone) iconeCurtidas(14, 20) else blocoCor(nome.removeSuffix(" Mix"), g.second, g.third, 14, 26f), FrameLayout.LayoutParams(-1, -1))
         val capaImg = capaView(null, 14, Color.TRANSPARENT)
         if (cor == null) capa.addView(capaImg, FrameLayout.LayoutParams(-1, -1))
         col.addView(capa, lp(d(220), d(220)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = d(4) })
@@ -1513,7 +1523,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(18), d(18), d(16), d(18))
                 background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#0B1A4A"), Color.parseColor("#1440A8"), Color.parseColor("#38BDF8"))).apply { cornerRadius = d(16).toFloat() }
             }
-            hero.addView(txt("♥", 30f, Color.WHITE).apply { gravity = Gravity.CENTER; background = redondo(Color.argb(50, 255, 255, 255), 12) }, lp(d(60), d(60)))
+            hero.addView(iconeCurtidas(12, 4), lp(d(60), d(60)))
             val ht = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(14), 0, d(8), 0) }
             ht.addView(txt("Músicas curtidas", 18f, Color.WHITE, true)); ht.addView(txt("${cur.size} músicas", 13f, Color.parseColor("#C7D7FA")))
             hero.addView(ht, LinearLayout.LayoutParams(0, -2, 1f))
@@ -1521,7 +1531,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER; background = redondo(Color.WHITE, 99)
                 toque(this) { val l = Store.curtidas(); if (l.isNotEmpty()) { Fila.aleatorio = false; Fila.toca(l, 0, "Músicas curtidas"); abrePlayer() } else aviso("Você ainda não curtiu músicas") }
             }, lp(d(46), d(46)))
-            toque(hero) { abreLista("Músicas curtidas", null, Store.curtidas(), Triple("Curtidas", "#3B82F6", "#1D4ED8")) }
+            toque(hero) { abreCurtidas() }
             col.addView(hero, lp(-1, -2).apply { topMargin = d(10) })
 
             // grade de 2 colunas: recentes, playlists e "nova playlist"

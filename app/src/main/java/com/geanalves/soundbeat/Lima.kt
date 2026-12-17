@@ -66,18 +66,29 @@ object Lima {
     }
 
     // ---------------------------------------------------------------- selo do tempo de uso
-    /** "∞ VITALÍCIO", "30 DIAS", "1 DIA" ou "VENCEU" */
+    /** "VITALÍCIO", "30 DIAS", "1 DIA" ou "VENCEU" */
     fun textoSelo(): String {
-        val dias = Conta.diasRestantes() ?: return "∞ VITALÍCIO"
+        val dias = Conta.diasRestantes() ?: return "VITALÍCIO"
         return when { dias <= 0 -> "VENCEU"; dias == 1 -> "1 DIA"; else -> "$dias DIAS" }
+    }
+
+    val OURO = Color.parseColor("#E9BC55")
+    /** "vitalício" em dourado, com o símbolo do infinito pequeno na frente */
+    fun dourado(v: TextView, altura: Int) {
+        val c = v.context
+        v.setTextColor(OURO)
+        v.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, v.lineHeight.toFloat(), intArrayOf(Color.parseColor("#FFE9A8"), Color.parseColor("#E9BC55"), Color.parseColor("#C8922E")), null, android.graphics.Shader.TileMode.CLAMP)
+        val img = c.getDrawable(R.drawable.infinito_ouro)!!.apply { setBounds(0, 0, d(c, altura) * intrinsicWidth / intrinsicHeight, d(c, altura)) }
+        v.setCompoundDrawables(img, null, null, null); v.compoundDrawablePadding = d(c, 6); v.gravity = Gravity.CENTER_VERTICAL
     }
 
     /** selo quadrado do canto de cima: mostra quanto tempo de uso a conta ainda tem */
     fun selo(c: Context): TextView = etiqueta(c, textoSelo(), LIMA, 11f).apply {
         val dias = Conta.diasRestantes()
         val acabando = dias != null && dias <= 3
-        val cor = if (acabando) Color.parseColor("#FF5A5A") else LIMA
+        val cor = if (dias == null) OURO else if (acabando) Color.parseColor("#FF5A5A") else LIMA
         setTextColor(cor)
+        if (dias == null) dourado(this, 9)
         background = quadrado(Color.TRANSPARENT, d(c, 3f), d(c, 1), cor)
         setPadding(d(c, 9), d(c, 6), d(c, 9), d(c, 6))
         contentDescription = "Tempo de uso: " + Conta.prazoTexto()

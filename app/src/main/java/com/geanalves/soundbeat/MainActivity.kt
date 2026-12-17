@@ -521,7 +521,7 @@ class MainActivity : Activity() {
         val ft = fotoPerfil()
         val v: View = if (ft != null) ImageView(this).apply { setImageBitmap(ft); scaleType = ImageView.ScaleType.CENTER_CROP; background = redondo(CHIP, 99); arredonda(this, tam / 2) }
         else txt(Store.nome.trim().take(1).uppercase().ifBlank { "♪" }, tam * 0.42f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER; background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ROXO, AZUL)).apply { shape = GradientDrawable.OVAL }
+            gravity = Gravity.CENTER; background = GradientDrawable(GradientDrawable.Orientation.TL_BR, Lima.DEGRADE).apply { shape = GradientDrawable.OVAL }
         }
         if (aoTocar != null) toque(v, aoTocar)
         return v

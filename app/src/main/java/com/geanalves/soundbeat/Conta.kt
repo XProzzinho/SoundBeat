@@ -68,6 +68,14 @@ object Conta {
         else -> "Vence em ${data(vence)}"
     }
 
+    /** quantos dias de uso ainda faltam; null = vitalício (sem prazo) */
+    fun diasRestantes(): Int? {
+        if (!ligado || vence <= 0) return null
+        val falta = vence - agora()
+        if (falta <= 0) return 0
+        return ((falta + 86_399_999L) / 86_400_000L).toInt()
+    }
+
     fun data(ms: Long): String = SimpleDateFormat("dd/MM/yyyy", Locale("pt", "BR")).format(Date(ms))
 
     fun sair() = p().edit().clear().apply()

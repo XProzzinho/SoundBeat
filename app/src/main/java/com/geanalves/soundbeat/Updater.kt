@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -15,6 +16,10 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
+
+/** aviso quando a versão nova vem com assinatura nova (não instala por cima) */
+const val TEXTO_REINSTALAR = "Esta versão nova do SoundBeat precisa ser instalada do zero, porque mudou a assinatura do app. " +
+    "Toque em Baixar, depois desinstale este SoundBeat e abra o arquivo baixado. Suas playlists e curtidas voltam quando você entrar na sua conta."
 
 /**
  * Atualização automática: olha a última versão publicada no GitHub,
@@ -28,7 +33,7 @@ object Updater {
 
     data class Release(val version: Int, val name: String, val apkUrl: String, val notes: String)
 
-    enum class Stage { IDLE, AVAILABLE, DOWNLOADING, READY, INSTALLING, ERROR }
+    enum class Stage { IDLE, AVAILABLE, DOWNLOADING, READY, INSTALLING, ERROR, REINSTALAR }
 
     @Volatile var stage = Stage.IDLE; private set
     @Volatile var release: Release? = null; private set
@@ -78,7 +83,7 @@ object Updater {
                 if (ver > currentVersion(app)) {
                     val jaTinha = release?.version == ver && stage == Stage.READY
                     release = Release(ver, j.optString("name", tag), url, j.optString("body"))
-                    if (!jaTinha) {
+                    if (!jaTinha && stage != Stage.REINSTALAR) {
                         // já baixou essa mesma versão antes? usa o arquivo e não baixa de novo
                         if (baixada(app) == ver && apkFile(app).exists()) { stage = Stage.READY; percent = 100 }
                         else if (stage != Stage.READY) stage = Stage.AVAILABLE
@@ -185,11 +190,41 @@ object Updater {
     /** a tela aberta chama isto para mostrar a confirmação do instalador */
     fun pegaConfirmacao(): Intent? { val i = confirmacao; confirmacao = null; return i }
 
+    /** a pessoa já abriu o download no navegador (próximo passo: desinstalar este) */
+    @Volatile var foiProNavegador = false
+
+    /** o APK novo foi assinado com outra chave? Aí não dá pra instalar por cima: só desinstalando e instalando de novo */
+    @Suppress("DEPRECATION")
+    fun chaveDiferente(ctx: Context, f: File): Boolean = try {
+        val pm = ctx.packageManager
+        fun ids(a: Array<android.content.pm.Signature>?) = (a ?: emptyArray()).map { it.toCharsString() }.toSet()
+        val (atual, novo) = if (Build.VERSION.SDK_INT >= 28) {
+            ids(pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners) to
+                ids(pm.getPackageArchiveInfo(f.path, PackageManager.GET_SIGNING_CERTIFICATES)?.signingInfo?.apkContentsSigners)
+        } else {
+            ids(pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNATURES).signatures) to
+                ids(pm.getPackageArchiveInfo(f.path, PackageManager.GET_SIGNATURES)?.signatures)
+        }
+        atual.isNotEmpty() && novo.isNotEmpty() && atual.intersect(novo).isEmpty()
+    } catch (_: Exception) { false }
+
+    /** abre o link do APK novo no navegador (o arquivo fica em Downloads e sobrevive à desinstalação) */
+    fun abreDownload(ctx: Context) {
+        val u = release?.apkUrl ?: "https://github.com/$REPO/releases/latest"
+        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); foiProNavegador = true } catch (_: Exception) {}
+    }
+
+    /** abre a tela do app nas configurações, onde fica o botão Desinstalar */
+    fun abreDesinstalar(ctx: Context) {
+        try { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    }
+
     /** instala por cima; o Android sempre mostra a confirmação (instalar sozinho faz o Play Protect desconfiar) */
     fun install(ctx: Context) {
         val app = ctx.applicationContext
         val f = apkFile(app)
         if (!f.exists()) { download(app, thenInstall = true); return }
+        if (chaveDiferente(app, f)) { stage = Stage.REINSTALAR; changed(); return }
         stage = Stage.INSTALLING; changed()
         thread(isDaemon = true) {
             try {
@@ -215,6 +250,10 @@ object Updater {
 
     internal fun onInstallResult(status: Int, msg: String?) {
         if (status == PackageInstaller.STATUS_SUCCESS) return
+        // assinatura diferente da instalada: o Android não deixa por cima
+        if (status == PackageInstaller.STATUS_FAILURE_CONFLICT || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) {
+            stage = Stage.REINSTALAR; changed(); return
+        }
         if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
             stage = Stage.READY
             message = if (status == PackageInstaller.STATUS_FAILURE_ABORTED) "Atualização cancelada" else "Não instalou ($msg)"

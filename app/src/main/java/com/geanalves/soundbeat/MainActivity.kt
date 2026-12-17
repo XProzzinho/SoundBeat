@@ -573,7 +573,7 @@ class MainActivity : Activity() {
         // 8 atalhos em 2 colunas: primeiro as suas coisas (curtidas e playlists), depois as listas prontas com a capa de verdade
         val fav = Store.artistasFavoritos()
         val prontas = listOf(
-            "Top Brasil" to "top 50 brasil músicas",
+            "Top 100 Brasil" to Yt.TOP_100_BRASIL,
             "Piseiro atualizado" to "piseiro 2026 atualizado",
             "Forró e Piseiro" to "forró e piseiro 2026",
             "Pra festa" to "músicas pra festa animada",

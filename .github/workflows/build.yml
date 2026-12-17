@@ -38,6 +38,24 @@ jobs:
             echo "Firebase configurado: login ligado."
           fi
 
+      # a chave de assinatura sai da frase do segredo SB_CHAVE (a mesma frase gera sempre a mesma chave)
+      - name: Chave de assinatura
+        env:
+          SB_CHAVE: ${{ secrets.SB_CHAVE }}
+        run: |
+          if [ -z "$SB_CHAVE" ]; then
+            echo "::error::Falta o segredo SB_CHAVE (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          python3 -m pip install --quiet cryptography==50.0.1
+          python3 .github/scripts/chave.py "$RUNNER_TEMP/sb.p12" > "$RUNNER_TEMP/sb.txt"
+          senha=$(sed -n 1p "$RUNNER_TEMP/sb.txt")
+          echo "::add-mask::$senha"
+          echo "SB_KEYSTORE=$RUNNER_TEMP/sb.p12" >> "$GITHUB_ENV"
+          echo "SB_KEYSTORE_PASS=$senha" >> "$GITHUB_ENV"
+          echo "Certificado SHA-256: $(sed -n 2p "$RUNNER_TEMP/sb.txt")"
+          rm "$RUNNER_TEMP/sb.txt"
+
       - name: Compilar
         env:
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}

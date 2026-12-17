@@ -25,22 +25,22 @@ android {
 
     buildFeatures { buildConfig = true }
 
+    // a chave fica fora do repositório: o GitHub Actions monta a partir do segredo SB_CHAVE (.github/scripts/chave.py)
+    val chave = System.getenv("SB_KEYSTORE")?.takeIf { it.isNotBlank() }
     signingConfigs {
-        create("geanplay") {
-            storeFile = file("release.jks")
-            storePassword = "geanplay"
-            keyAlias = "geanplay"
-            keyPassword = "geanplay"
+        if (chave != null) create("soundbeat") {
+            storeFile = file(chave)
+            storeType = "pkcs12"
+            storePassword = System.getenv("SB_KEYSTORE_PASS")
+            keyAlias = "soundbeat"
+            keyPassword = System.getenv("SB_KEYSTORE_PASS")
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("geanplay")
-        }
-        debug {
-            signingConfig = signingConfigs.getByName("geanplay")
+            if (chave != null) signingConfig = signingConfigs.getByName("soundbeat")
         }
     }
 

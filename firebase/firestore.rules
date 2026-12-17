@@ -10,6 +10,9 @@ rules_version = '2';
 //                  e soma minutos de uso (no máximo 10 por vez). Prazo e bloqueio só o dono muda.
 //                  Para bloquear alguém: "ativa" = false. Para pôr prazo: "venceEm".
 // admins/{uid}     quem pode usar o painel do dono. Crie à mão no console.
+// anuncios/{id}    imagem de um anúncio da TV (só o dono põe e apaga). config/anuncios diz quais são gerais.
+// clientes/{id}    cada BeatPlay instalado (id sorteado, sem login). O aparelho só conta modelo, versão e quantas TVs;
+//                  o nome e os anúncios dele quem escolhe é o dono.
 // chaves/{CHAVE}   chaves antigas (não são mais usadas). Só o dono vê e apaga.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -33,6 +36,35 @@ service cloud.firestore {
       allow get: if true;
       allow list: if admin();
       allow write: if admin();
+    }
+
+    // anúncios da TV: os BeatPlay baixam sem login; só o dono põe e apaga
+    match /anuncios/{id} {
+      allow get: if true;
+      allow list, write: if admin();
+    }
+
+    // aparelhos com BeatPlay: cada um só mexe no próprio "estou aqui" (o id é sorteado e só ele sabe)
+    match /clientes/{id} {
+      function sinalCerto() {
+        let d = request.resource.data;
+        return d.aparelho is string && d.aparelho.size() <= 60
+          && d.versao is string && d.versao.size() <= 15
+          && d.tvs is int && d.tvs >= 0 && d.tvs < 1000
+          && d.vistoEm == request.time;
+      }
+      allow get: if id.size() == 32;
+      allow list, delete: if admin();
+      allow create: if admin() || (
+        id.matches('[0-9a-f]{32}')
+        && request.resource.data.keys().hasOnly(['aparelho', 'versao', 'tvs', 'criadoEm', 'vistoEm'])
+        && request.resource.data.criadoEm == request.time
+        && sinalCerto()
+      );
+      allow update: if admin() || (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aparelho', 'versao', 'tvs', 'vistoEm'])
+        && sinalCerto()
+      );
     }
 
     // aviso do dono para todo mundo (escrito pelo SB Painel)

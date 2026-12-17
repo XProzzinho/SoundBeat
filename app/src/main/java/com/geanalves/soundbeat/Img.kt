@@ -19,6 +19,7 @@ object Img {
 
     /** a capa guardada no celular, ou baixa e guarda (assim aparece na hora e até sem internet) */
     private fun abre(url: String): Bitmap? {
+        if (url.startsWith(Minhas.MARCA)) return Minhas.capa(url)
         val f = pasta?.let { java.io.File(it, java.util.UUID.nameUUIDFromBytes(url.toByteArray()).toString()) }
         if (f != null && f.isFile) BitmapFactory.decodeFile(f.path)?.let { f.setLastModified(System.currentTimeMillis()); return it }
         val c = URL(url).openConnection().apply { connectTimeout = 10_000; readTimeout = 15_000 }
@@ -57,7 +58,7 @@ object Img {
         pool.execute {
             val b = try {
                 val raw = abre(url) ?: return@execute
-                if (!corta) { cache.put(k, raw); ui.post { if (iv.tag == url) iv.setImageBitmap(raw) }; return@execute }
+                if (!corta || url.startsWith(Minhas.MARCA)) { cache.put(k, raw); ui.post { if (iv.tag == url) iv.setImageBitmap(raw) }; return@execute }
                 // capa do YouTube (4:3) vem com faixas pretas em cima e embaixo: corta pra 16:9 e depois pra quadrado
                 val h169 = raw.width * 9 / 16
                 val y0 = (raw.height - h169) / 2

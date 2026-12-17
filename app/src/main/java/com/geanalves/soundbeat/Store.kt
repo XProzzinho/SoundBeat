@@ -6,11 +6,11 @@ import org.json.JSONArray
 /** O que fica guardado no celular: curtidas, tocadas recentemente e buscas */
 object Store {
     private lateinit var ctx: Context
-    fun init(c: Context) { ctx = c.applicationContext; Guarda.init(c); Img.init(c) }
+    fun init(c: Context) { ctx = c.applicationContext; Guarda.init(c); Img.init(c); Minhas.init(c) }
     private fun p() = ctx.getSharedPreferences("soundbeat", Context.MODE_PRIVATE)
 
     private fun lista(k: String): MutableList<Yt.Found> = try {
-        val a = JSONArray(p().getString(k, "[]")); MutableList(a.length()) { Yt.Found.de(a.getJSONObject(it)) }
+        val a = JSONArray(p().getString(k, "[]")); (0 until a.length()).map { Yt.Found.de(a.getJSONObject(it)) }.filter { !it.local || Minhas.tem(it.id) }.toMutableList()   // as do celular que foram apagadas somem daqui também
     } catch (_: Exception) { mutableListOf() }
     private fun salva(k: String, l: List<Yt.Found>) {
         p().edit().putString(k, JSONArray(l.map { it.json() }).toString()).apply()
@@ -93,13 +93,13 @@ object Store {
         mudou(); return n
     }
 
-    // ---- nuvem: tudo da biblioteca num JSON só
+    // ---- nuvem: tudo da biblioteca num JSON só (menos as Minhas músicas: os arquivos ficam só neste celular)
     fun exporta(): org.json.JSONObject {
         val o = org.json.JSONObject()
-        o.put("curtidas", JSONArray(curtidas().map { it.json() }))
+        o.put("curtidas", JSONArray(curtidas().filter { !it.local }.map { it.json() }))
         o.put("seguindo", JSONArray(seguindo()))
         val pls = JSONArray()
-        playlists().forEach { n -> pls.put(org.json.JSONObject().put("nome", n).put("cor", corDa(n)).put("musicas", JSONArray(musicasDa(n).map { it.json() }))) }
+        playlists().forEach { n -> pls.put(org.json.JSONObject().put("nome", n).put("cor", corDa(n)).put("musicas", JSONArray(musicasDa(n).filter { !it.local }.map { it.json() }))) }
         o.put("playlists", pls)
         return o
     }
@@ -143,7 +143,7 @@ object Store {
         p().edit().putString("stats", st.toString()).putString("conhecidas", conhecidas.toString()).apply()
     }
     fun estatisticas(): org.json.JSONObject = try { org.json.JSONObject(p().getString("stats", "{}")) } catch (_: Exception) { org.json.JSONObject() }
-    fun musicaConhecida(id: String): Yt.Found? = try { org.json.JSONObject(p().getString("conhecidas", "{}")).optJSONObject(id)?.let { Yt.Found.de(it) } } catch (_: Exception) { null }
+    fun musicaConhecida(id: String): Yt.Found? = try { org.json.JSONObject(p().getString("conhecidas", "{}")).optJSONObject(id)?.let { Yt.Found.de(it) }?.takeIf { !it.local || Minhas.tem(id) } } catch (_: Exception) { null }
 
     class Resumo(val minutos: Int, val dias: Int, val musicas: List<Pair<Yt.Found, Int>>, val artistas: List<Pair<String, Int>>, val porDia: List<Pair<String, Int>>)
     /** soma dos últimos [nDias] dias */

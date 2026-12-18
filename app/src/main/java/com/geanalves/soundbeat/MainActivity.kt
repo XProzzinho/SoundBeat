@@ -494,9 +494,6 @@ class MainActivity : Activity() {
 
         // app e conta
         val gApp = grupo("App e conta")
-        linha(gApp, icone(R.drawable.sbi_atualizar), "Atualização", "Versão $v", pilulaTexto("Procurar")) {
-            escondeuUpdate = 0; aviso("Procurando versão nova…"); Updater.check(this, force = true, autoDownload = true)
-        }
         linha(gApp, icone(R.drawable.sbi_nome), "Seu nome", Store.nome.ifBlank { "Não colocado" }) { perguntaNome() }
         if (Conta.ligado) linha(gApp, icone(R.drawable.sbi_ajuda), "Sair da conta", Conta.email.ifBlank { "Entrar com outra conta" }, null, Color.parseColor("#FB7185")) {
             AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Sair da conta?")

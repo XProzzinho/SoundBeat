@@ -42,7 +42,6 @@ class LoginActivity : Activity() {
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        if (Versao.barra(this)) return
         Conta.init(this)
         window.statusBarColor = BG; window.navigationBarColor = BG
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(26), d(22), d(26), d(36)) }
@@ -193,9 +192,6 @@ class LoginActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        // a tela de login também procura versão nova (para quem ainda não entrou)
-        Updater.check(this, autoDownload = true)
-        Versao.confere(this) { if (!isFinishing) Versao.barra(this) }
     }
 
     /** depois de entrar ou criar: confere a conta (conta nova é criada liberada) */

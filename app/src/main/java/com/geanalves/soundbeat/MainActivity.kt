@@ -77,8 +77,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        // versão velha demais: só mostra "Aplicativo desatualizado"
-        if (Versao.barra(this)) return
         // sem conta liberada (login), vai pra tela de entrar
         Conta.init(this)
         if (!Conta.liberado()) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
@@ -139,22 +137,13 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        Versao.confere(this) {
-            if (isFinishing) return@confere
-            if (Fila.tocando) Fila.alterna()   // para a música
-            Versao.barra(this)
-        }
         Conta.aberto = true
         checaConta()
         checaAviso()
-        Updater.listener = { seguro { avisoAtualizacao() } }
-        Updater.continuaDepoisDaPermissao(this)
-        Updater.check(this, autoDownload = true)
-        seguro { avisoAtualizacao() }
         atualizaTudo()
         ui.postDelayed({ if (!isFinishing) Guarda.renova() }, 4000)
     }
-    override fun onPause() { super.onPause(); Conta.aberto = false; Updater.listener = null }
+    override fun onPause() { super.onPause(); Conta.aberto = false }
     override fun onDestroy() { if (isFinishing) { Minhas.aoMudar = null; Minhas.aoAcabar = null }; if (montou) { Fila.ouvintes -= ouvinte; ui.removeCallbacks(relogio) }; super.onDestroy() }
 
     /** de vez em quando confere se a conta continua ativa (sem internet, deixa usar) */
@@ -494,9 +483,6 @@ class MainActivity : Activity() {
 
         // app e conta
         val gApp = grupo("App e conta")
-        linha(gApp, icone(R.drawable.sbi_atualizar), "Atualização", "Versão $v", pilulaTexto("Procurar")) {
-            escondeuUpdate = 0; aviso("Procurando versão nova…"); Updater.check(this, force = true, autoDownload = true)
-        }
         linha(gApp, icone(R.drawable.sbi_nome), "Seu nome", Store.nome.ifBlank { "Não colocado" }) { perguntaNome() }
         if (Conta.ligado) linha(gApp, icone(R.drawable.sbi_ajuda), "Sair da conta", Conta.email.ifBlank { "Entrar com outra conta" }, null, Color.parseColor("#FB7185")) {
             AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Sair da conta?")
@@ -2524,109 +2510,5 @@ class MainActivity : Activity() {
                 if (n.isNotEmpty()) { Store.nome = n; while (pilha.isNotEmpty()) fechaTela(); mostraAba(aba) }
             }
             .setNegativeButton("Cancelar", null).show()
-    }
-
-    // painel de atualização: baixa dentro do app, mostra a barra e abre o instalador do Android
-    private var painelUpdate: LinearLayout? = null
-    private var barraUpdate: android.widget.ProgressBar? = null
-    private var textoUpdate: TextView? = null
-    private var botaoUpdate: TextView? = null
-    private var escondeuUpdate = 0      // versão que a pessoa mandou esconder ("Depois")
-    private var abriuInstalador = 0     // versão cujo instalador já abriu sozinho uma vez
-
-    private fun avisoAtualizacao() {
-        if (isFinishing || !montou) return
-        // o instalador do Android pediu confirmação: abre a tela dele
-        Updater.pegaConfirmacao()?.let { try { startActivity(it) } catch (_: Exception) {} }
-        val r = Updater.release
-        val st = Updater.stage
-        if (r == null || st == Updater.Stage.IDLE) { painelUpdate?.visibility = View.GONE; return }
-        if (escondeuUpdate == r.version) { painelUpdate?.visibility = View.GONE; return }
-        val p = painelUpdate ?: montaPainelUpdate()
-        p.visibility = View.VISIBLE
-        val txt = textoUpdate!!; val bar = barraUpdate!!; val bt = botaoUpdate!!
-        when (st) {
-            Updater.Stage.AVAILABLE -> { txt.text = "Começando a baixar…"; bar.isIndeterminate = true; bar.visibility = View.VISIBLE; bt.text = "Baixando…" }
-            Updater.Stage.DOWNLOADING -> {
-                txt.text = "Baixando a versão 1.${r.version}… ${Updater.percent}%"
-                bar.visibility = View.VISIBLE
-                if (Updater.percent > 0) { bar.isIndeterminate = false; bar.progress = Updater.percent } else bar.isIndeterminate = true
-                bt.text = "Baixando…"
-            }
-            Updater.Stage.READY -> {
-                bar.isIndeterminate = false; bar.progress = 100; bar.visibility = View.VISIBLE
-                if (Updater.needsPermission(this)) {
-                    txt.text = "Pronta! Na primeira vez, o Android pede para você permitir instalar apps do SoundBeat."
-                    bt.text = "Permitir e instalar"
-                } else {
-                    txt.text = Updater.message.ifBlank { "Pronta! No instalador, toque em Instalar." }
-                    bt.text = "Instalar"
-                    // abre o instalador sozinho, uma vez por versão
-                    if (abriuInstalador != r.version) { abriuInstalador = r.version; Updater.install(this) }
-                }
-            }
-            Updater.Stage.INSTALLING -> { txt.text = "Abrindo o instalador… toque em Instalar."; bar.visibility = View.GONE; bt.text = "Instalando…" }
-            Updater.Stage.ERROR -> { txt.text = Updater.message.ifBlank { "Não deu certo. Tente de novo." }; bar.visibility = View.GONE; bt.text = "Tentar de novo" }
-            Updater.Stage.REINSTALAR -> {
-                bar.visibility = View.GONE
-                txt.text = if (!Updater.foiProNavegador) TEXTO_REINSTALAR
-                    else "Agora desinstale este SoundBeat e abra o arquivo SoundBeat.apk que baixou. Depois é só entrar na sua conta."
-                bt.text = if (!Updater.foiProNavegador) "Baixar a versão nova" else "Desinstalar este"
-            }
-            else -> {}
-        }
-    }
-
-    private fun montaPainelUpdate(): LinearLayout {
-        val p = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = redondo(Color.parseColor("#141B2B"), 18, 1, Color.parseColor("#24375E"))
-            setPadding(d(16), d(14), d(16), d(14)); elevation = d(12).toFloat()
-            isClickable = true
-        }
-        val topo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        topo.addView(txt("Versão nova do SoundBeat", 15f, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
-        topo.addView(txt("Depois", 13f, SOFT, true).apply {
-            setPadding(d(10), d(6), d(4), d(6))
-            toque(this) { escondeuUpdate = Updater.release?.version ?: 0; painelUpdate?.visibility = View.GONE }
-        })
-        p.addView(topo)
-        val t = txt("", 13f, SOFT, linhas = 7)
-        p.addView(t, lp(-1, -2).apply { topMargin = d(6) })
-        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progressTintList = android.content.res.ColorStateList.valueOf(ACC)
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(ACC)
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#3A3A3A"))
-        }
-        p.addView(bar, lp(-1, d(8)).apply { topMargin = d(10) })
-        val bt = txt("Baixando…", 14f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(ROXO, AZUL)).apply { cornerRadius = d(99).toFloat() }
-            setPadding(0, d(11), 0, d(11))
-            toque(this) { seguro { botaoAtualizacao() } }
-        }
-        p.addView(bt, lp(-1, -2).apply { topMargin = d(12) })
-        p.addView(txt("O Android sempre pede para você tocar em Instalar.", 11f, SOFT, linhas = 2), lp(-1, -2).apply { topMargin = d(8) })
-        painelUpdate = p; barraUpdate = bar; textoUpdate = t; botaoUpdate = bt
-        root.addView(p, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
-            leftMargin = d(12); rightMargin = d(12); bottomMargin = d(140)
-        })
-        return p
-    }
-
-    private fun botaoAtualizacao() {
-        when (Updater.stage) {
-            Updater.Stage.DOWNLOADING, Updater.Stage.INSTALLING -> return
-            Updater.Stage.READY -> { Updater.clearMessage(); Updater.installOrAsk(this) }
-            Updater.Stage.REINSTALAR -> if (!Updater.foiProNavegador) Updater.abreDownload(this) else Updater.abreDesinstalar(this)
-            Updater.Stage.AVAILABLE, Updater.Stage.ERROR -> {
-                Updater.clearMessage()
-                if (Updater.release == null) Updater.check(this, force = true, autoDownload = true)
-                else Updater.download(this, thenInstall = !Updater.needsPermission(this))
-            }
-            else -> {}
-        }
-        avisoAtualizacao()
     }
 }
